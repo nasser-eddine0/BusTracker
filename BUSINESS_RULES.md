@@ -61,7 +61,7 @@ Firebase is a secondary projection. Membership failures are durably recorded and
 
 ## Imports and Account Onboarding
 
-Header parsing accepts xlsx/csv/xls <=10MB and stores a school-specific temporary file. Finalize validates that path and mapping (student_name and parent_cin required), imports in a transaction, then deletes the file. Rows missing name/CIN are skipped. Parents are matched by school/CIN and students by school/name/parent; these are not database unique constraints. Generated fallback emails include school ID; passwords are randomized and not retained for delivery.
+Header parsing accepts xlsx/csv/xls <=10MB and stores a school-specific temporary file. Finalize validates that path and mapping (student_name and parent_cin required), imports in a transaction, resolves taken or duplicate emails to unique school-scoped fallback addresses (`{cin}.school-{schoolId}@parent.generated`), enqueues all affected parents for Firebase Realtime Database membership synchronization, and deletes the temporary file. Rows missing name/CIN are skipped. Parents are matched by school/CIN and students by school/name/parent; these are not database unique constraints. Passwords are randomized and not retained for delivery.
 
 The separate import-preview endpoint actually persists rows and creates parents by email; it is not read-only preview. Automated parent invitation/password recovery is absent from routed APIs. WhatsApp actions open wa.me links in the browser, not a verified delivery service.
 
@@ -69,6 +69,6 @@ The separate import-preview endpoint actually persists rows and creates parents 
 
 `School::isSubscribed` permits active/trialing unless hasExpired; future trial or grace dates independently permit access. hasExpired checks canceled/incomplete_expired/unpaid/past_due when no trial/grace remains. These exact predicates, not general billing intuition, govern middleware.
 
-BillingController currently defines monthly USD Starter $29/5 buses, Pro $79/20, Enterprise $199/10000. They are code values, not approved Moroccan pricing commitments; quota enforcement is incomplete. Subscribe creates a Stripe customer if needed and a Checkout session; portal requires an existing customer. Return URLs are validated as URLs, not origin-allowlisted.
+BillingController currently defines monthly USD Starter $29/5 buses, Pro $79/20, Enterprise $199/10000. They are code values, not approved Moroccan pricing commitments; `AdminController::storeBus` enforces `School::max_buses` (when `> 0`) transactionally with a row lock. Subscribe creates a Stripe customer if needed and a Checkout session; portal requires an existing customer. Return URLs are validated against configured `cors.allowed_origins` and `app.url`.
 
-Webhook requires signature, inserts a unique event log and handles subscription created/updated/deleted and invoice.payment_failed. Existing event IDs return duplicate=true regardless of prior status. A failed event is therefore not replayed on redelivery; out-of-order events have no version guard. External billing delivery/recovery remains unverified.
+Webhook requires signature, inserts a unique event log and handles subscription created/updated/deleted and invoice.payment_failed. Existing event IDs return duplicate=true regardless of prior status, and stale out-of-order events older than `stripe_last_event_at` are ignored. Failed events are reclaimed on redelivery. External billing delivery/recovery remains unverified.

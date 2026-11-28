@@ -160,6 +160,27 @@ class FirebaseMembershipSyncTest extends TestCase
         $this->assertTrue($failure->fresh()->next_retry_at->isFuture());
     }
 
+    public function test_due_trip_projection_is_also_redispatched_by_dispatch_due(): void
+    {
+        Queue::fake();
+        $school = $this->school();
+
+        $tripFailure = FirebaseSyncFailure::create([
+            'operation' => 'trip_started',
+            'context' => ['trip_id' => 1, 'bus_id' => 1, 'school_id' => $school->id],
+            'school_id' => $school->id,
+            'attempts' => 1,
+            'status' => 'failed',
+            'next_retry_at' => now()->subMinute(),
+            'last_error' => 'Temporary timeout',
+        ]);
+
+        $count = app(FirebaseMembershipSynchronizer::class)->dispatchDue();
+
+        $this->assertSame(1, $count);
+        Queue::assertPushed(RetryFirebaseProjection::class, fn (RetryFirebaseProjection $job) => $job->failureId === $tripFailure->id);
+    }
+
     public function test_repeated_firebase_failures_keep_retry_metadata_and_never_sync(): void
     {
         Queue::fake();

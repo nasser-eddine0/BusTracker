@@ -144,3 +144,171 @@
     transition: background-color 180ms ease, box-shadow 180ms ease;
   }
 }
+
+/* Minimal cinematic welcome screen */
+html:has(.welcome-page-minimal),
+body:has(.welcome-page-minimal),
+#root:has(.welcome-page-minimal),
+.page-transition:has(.welcome-page-minimal) {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.page-transition:has(.welcome-page-minimal) {
+  position: fixed;
+  inset: 0;
+}
+
+.welcome-page-minimal {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  width: 100%;
+  height: 100vh;
+  height: 100svh;
+  min-height: 0;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+  padding: 0 max(1rem, env(safe-area-inset-right)) max(2rem, calc(env(safe-area-inset-bottom) + 1.25rem)) max(1rem, env(safe-area-inset-left));
+  background: #dce9ef;
+  isolation: isolate;
+}
+
+.welcome-minimal-photo {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  object-fit: cover;
+  object-position: center center;
+  filter: blur(18px) brightness(0.92) saturate(0.94);
+  opacity: 0.84;
+  transform: scale(1.04) translateZ(0);
+  transform-origin: center center;
+  transition:
+    filter 1.6s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 1.25s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 1.6s cubic-bezier(0.16, 1, 0.3, 1);
+  backface-visibility: hidden;
+  will-change: filter, opacity, transform;
+}
+
+.welcome-page-minimal[data-image-ready="true"] .welcome-minimal-photo {
+  filter: blur(0) brightness(1.02) saturate(1.03);
+  opacity: 1;
+  transform: scale(1) translateZ(0);
+}
+
+.welcome-button-shade {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: -1;
+  height: min(32vh, 260px);
+  background: linear-gradient(0deg, rgba(5, 18, 35, 0.46) 0%, rgba(5, 18, 35, 0.14) 48%, transparent 100%);
+  pointer-events: none;
+}
+
+.welcome-signin-premium {
+  position: relative;
+  display: inline-flex;
+  min-width: 168px;
+  min-height: 52px;
+  align-items: center;
+  justify-content: center;
+  gap: 0.68rem;
+  overflow: hidden;
+  padding: 0 1.35rem;
+  border: 1px solid rgba(255, 235, 159, 0.76);
+  border-radius: 16px;
+  background: linear-gradient(135deg, #ffdb62 0%, #f4c542 52%, #e0b233 100%);
+  box-shadow:
+    0 15px 38px rgba(111, 78, 0, 0.34),
+    0 0 32px rgba(244, 197, 66, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  color: #111827;
+  font-size: 0.98rem;
+  font-weight: 800;
+  text-decoration: none;
+  transition: box-shadow 220ms ease, filter 220ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.welcome-signin-premium::before {
+  position: absolute;
+  top: -75%;
+  left: -50%;
+  width: 34%;
+  height: 250%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.76), transparent);
+  content: "";
+  opacity: 0;
+  transform: rotate(18deg) translateX(-180%);
+  transition: transform 650ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease;
+  pointer-events: none;
+}
+
+.welcome-signin-premium:hover {
+  filter: brightness(1.04);
+  box-shadow:
+    0 19px 44px rgba(111, 78, 0, 0.4),
+    0 0 42px rgba(244, 197, 66, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.welcome-signin-premium:hover::before {
+  opacity: 1;
+  transform: rotate(18deg) translateX(560%);
+}
+
+.welcome-signin-arrow {
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.welcome-signin-premium:hover .welcome-signin-arrow {
+  transform: translateX(4px);
+}
+
+.welcome-signin-premium:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 4px;
+  box-shadow:
+    0 0 0 7px rgba(17, 24, 39, 0.72),
+    0 18px 44px rgba(244, 197, 66, 0.34);
+}
+
+@media (max-width: 768px) {
+  .welcome-page-minimal {
+    padding-bottom: max(1.35rem, calc(env(safe-area-inset-bottom) + 1rem));
+  }
+
+  .welcome-minimal-photo {
+    object-position: 52% center;
+  }
+
+  .welcome-signin-premium {
+    min-width: 156px;
+    min-height: 50px;
+    border-radius: 15px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome-minimal-photo,
+  .welcome-page-minimal[data-image-ready="true"] .welcome-minimal-photo {
+    filter: none;
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+
+  .welcome-signin-premium::before,
+  .welcome-signin-arrow {
+    transition: none;
+  }
+}

@@ -47,12 +47,12 @@ function AuthShell({ badge, title, description, children, footer }) {
       >
         <Motion.aside className="auth-brand-panel" variants={slideLeft}>
           <Motion.div className="auth-brand-top" variants={fadeUp}>
-            <div className="auth-logo">
-              <span className="auth-logo-bus">BUS</span>
+            <div className="flex items-center justify-center rounded-2xl bg-white px-3 py-2 shadow-sm">
+              <img src="/logo.png" alt="Transpory logo" className="h-10 w-auto object-contain" />
             </div>
 
             <div>
-              <p className="auth-product-name">School Bus Tracker</p>
+              <p className="auth-product-name">Transpory</p>
               <h1>Safe school transport for every family.</h1>
             </div>
           </Motion.div>

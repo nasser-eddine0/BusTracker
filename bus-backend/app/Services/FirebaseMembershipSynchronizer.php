@@ -18,7 +18,6 @@ class FirebaseMembershipSynchronizer
         $leaseSeconds = max(120, (int) config('queue.connections.'.config('queue.default').'.retry_after', 90) + 30);
 
         FirebaseSyncFailure::query()
-            ->where('operation', 'membership_sync')
             ->whereNull('completed_at')
             ->whereNull('superseded_at')
             ->whereIn('status', ['pending', 'failed'])

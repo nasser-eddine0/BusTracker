@@ -11,4 +11,26 @@ export default defineConfig({
   server: {
     host: true,   // expose to LAN so you can open it on your phone
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules")) {
+            if (id.includes("leaflet")) {
+              return "vendor-maps";
+            }
+            if (id.includes("chart.js") || id.includes("react-chartjs-2")) {
+              return "vendor-chartjs";
+            }
+            if (id.includes("recharts")) {
+              return "vendor-recharts";
+            }
+            if (id.includes("firebase")) {
+              return "vendor-firebase";
+            }
+          }
+        },
+      },
+    },
+  },
 });

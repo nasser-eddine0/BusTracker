@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Imports\StudentsImport;
 use App\Models\Bus;
+use App\Models\FirebaseSyncFailure;
 use App\Models\School;
 use App\Models\Student;
 use App\Models\Trip;
@@ -330,6 +331,171 @@ class TenantIsolationTest extends TestCase
             ->assertJsonPath('message', 'Invalid temporary import path. Please re-upload.');
     }
 
+    public function test_student_import_handles_duplicate_email_by_generating_unique_fallback(): void
+    {
+        [$schoolA, $schoolB] = $this->tenantFixture();
+
+        User::create([
+            'school_id' => $schoolB->id,
+            'name' => 'Existing User',
+            'email' => 'taken@example.com',
+            'password' => 'password123',
+            'role' => 'parent',
+            'status' => 'active',
+            'cin' => 'CIN-OTHER',
+        ]);
+
+        $import = new StudentsImport([
+            'student_name' => 'student_name',
+            'parent_cin' => 'parent_cin',
+            'parent_name' => 'parent_name',
+            'parent_email' => 'parent_email',
+        ], $schoolA->id);
+
+        $import->collection(new Collection([
+            new Collection([
+                'student_name' => 'Child In School A',
+                'parent_cin' => 'CIN-CONFLICT',
+                'parent_name' => 'Parent A',
+                'parent_email' => 'taken@example.com',
+            ]),
+        ]));
+
+        $this->assertDatabaseHas('users', [
+            'school_id' => $schoolA->id,
+            'cin' => 'CIN-CONFLICT',
+            'email' => "cin-conflict.school-{$schoolA->id}@parent.generated",
+        ]);
+
+        $this->assertDatabaseHas('students', [
+            'school_id' => $schoolA->id,
+            'full_name' => 'Child In School A',
+        ]);
+
+        $this->assertNotEmpty($import->getAffectedParentIds());
+    }
+
+    public function test_student_import_handles_multiple_rows_sharing_same_email_different_cins(): void
+    {
+        [$schoolA] = $this->tenantFixture();
+
+        $import = new StudentsImport([
+            'student_name' => 'student_name',
+            'parent_cin' => 'parent_cin',
+            'parent_name' => 'parent_name',
+            'parent_email' => 'parent_email',
+        ], $schoolA->id);
+
+        $import->collection(new Collection([
+            new Collection([
+                'student_name' => 'Child 1',
+                'parent_cin' => 'CIN-101',
+                'parent_name' => 'Parent 101',
+                'parent_email' => 'shared@example.com',
+            ]),
+            new Collection([
+                'student_name' => 'Child 2',
+                'parent_cin' => 'CIN-102',
+                'parent_name' => 'Parent 102',
+                'parent_email' => 'shared@example.com',
+            ]),
+        ]));
+
+        $this->assertDatabaseHas('users', [
+            'school_id' => $schoolA->id,
+            'cin' => 'CIN-101',
+            'email' => 'shared@example.com',
+        ]);
+
+        $this->assertDatabaseHas('users', [
+            'school_id' => $schoolA->id,
+            'cin' => 'CIN-102',
+            'email' => "cin-102.school-{$schoolA->id}@parent.generated",
+        ]);
+
+        $this->assertCount(2, $import->getAffectedParentIds());
+    }
+
+    public function test_student_import_does_not_overwrite_existing_parent_email_with_taken_email(): void
+    {
+        [$schoolA, $schoolB] = $this->tenantFixture();
+
+        $parentA = User::create([
+            'school_id' => $schoolA->id,
+            'name' => 'Parent A Existing',
+            'email' => 'original-parent@example.com',
+            'password' => 'password123',
+            'role' => 'parent',
+            'status' => 'active',
+            'cin' => 'CIN-EXISTING',
+        ]);
+
+        User::create([
+            'school_id' => $schoolB->id,
+            'name' => 'Parent B Other',
+            'email' => 'taken-by-b@example.com',
+            'password' => 'password123',
+            'role' => 'parent',
+            'status' => 'active',
+            'cin' => 'CIN-B',
+        ]);
+
+        $import = new StudentsImport([
+            'student_name' => 'student_name',
+            'parent_cin' => 'parent_cin',
+            'parent_name' => 'parent_name',
+            'parent_email' => 'parent_email',
+        ], $schoolA->id);
+
+        $import->collection(new Collection([
+            new Collection([
+                'student_name' => 'Second Child',
+                'parent_cin' => 'CIN-EXISTING',
+                'parent_name' => 'Parent A Updated Name',
+                'parent_email' => 'taken-by-b@example.com',
+            ]),
+        ]));
+
+        $parentA->refresh();
+        $this->assertSame('Parent A Updated Name', $parentA->name);
+        $this->assertSame('original-parent@example.com', $parentA->email);
+        $this->assertEquals([$parentA->id], $import->getAffectedParentIds());
+    }
+
+    public function test_school_admin_finalize_import_enqueues_firebase_sync_for_parents(): void
+    {
+        [$school, , $admin] = $this->tenantFixture();
+
+        $csvContent = "student_name,parent_cin,parent_name,parent_email\nChild Test,CIN-FB-1,Parent FB,fb-parent@example.com\n";
+        Storage::disk('local')->put("temp/imports/{$school->id}/students.csv", $csvContent);
+
+        $response = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/admin/students/finalize-import', [
+                'temporary_file_path' => "temp/imports/{$school->id}/students.csv",
+                'mapping' => [
+                    'student_name' => 'student_name',
+                    'parent_cin' => 'parent_cin',
+                    'parent_name' => 'parent_name',
+                    'parent_email' => 'parent_email',
+                ],
+            ]);
+
+        $response->assertOk()
+            ->assertJsonPath('message', 'Import completed successfully.');
+
+        $parent = User::withoutGlobalScope('school')
+            ->where('school_id', $school->id)
+            ->where('cin', 'CIN-FB-1')
+            ->first();
+
+        $this->assertNotNull($parent);
+        $this->assertDatabaseHas('firebase_sync_failures', [
+            'operation' => 'membership_sync',
+            'user_id' => $parent->id,
+            'school_id' => $school->id,
+        ]);
+    }
+
     public function test_school_admin_cannot_assign_disabled_parent_to_student(): void
     {
         [$school, , $admin] = $this->tenantFixture();
@@ -561,6 +727,82 @@ class TenantIsolationTest extends TestCase
 
         $this->assertDatabaseMissing('buses', [
             'plate_number' => 'INVALID-COORD-BUS',
+        ]);
+    }
+
+    public function test_school_admin_cannot_create_bus_exceeding_school_max_buses_quota(): void
+    {
+        [$school, , $admin] = $this->tenantFixture();
+        $school->update(['max_buses' => 1]);
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/admin/buses', [
+                'name' => 'First Bus',
+                'routeName' => 'Route 1',
+                'plateNumber' => 'QUOTA-BUS-1',
+                'capacity' => 20,
+            ])
+            ->assertCreated();
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/admin/buses', [
+                'name' => 'Second Bus Over Quota',
+                'routeName' => 'Route 2',
+                'plateNumber' => 'QUOTA-BUS-2',
+                'capacity' => 20,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'Bus quota reached for your current subscription plan. Please upgrade to add more buses.');
+
+        $this->assertDatabaseMissing('buses', [
+            'plate_number' => 'QUOTA-BUS-2',
+        ]);
+    }
+
+    public function test_import_preview_rows_handles_cross_school_email_collision_and_syncs_firebase(): void
+    {
+        [$schoolA, $schoolB, $adminA] = $this->tenantFixture();
+
+        User::create([
+            'school_id' => $schoolB->id,
+            'name' => 'School B Parent',
+            'email' => 'shared-preview@example.com',
+            'password' => 'password123',
+            'role' => 'parent',
+            'status' => 'active',
+        ]);
+
+        $this->actingAs($adminA, 'sanctum')
+            ->postJson('/api/admin/students/import-preview', [
+                'rows' => [
+                    [
+                        'name' => 'Preview Student A',
+                        'grade' => 'CM1',
+                        'address' => 'Street 1',
+                        'parentName' => 'Preview Parent A',
+                        'parentEmail' => 'shared-preview@example.com',
+                    ],
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('message', 'Preview import saved.');
+
+        $parent = User::withoutGlobalScope('school')
+            ->where('school_id', $schoolA->id)
+            ->where('name', 'Preview Parent A')
+            ->first();
+
+        $this->assertNotNull($parent);
+        $this->assertNotSame('shared-preview@example.com', $parent->email);
+        $this->assertDatabaseHas('students', [
+            'school_id' => $schoolA->id,
+            'full_name' => 'Preview Student A',
+            'parent_id' => $parent->id,
+        ]);
+        $this->assertDatabaseHas('firebase_sync_failures', [
+            'operation' => 'membership_sync',
+            'user_id' => $parent->id,
+            'school_id' => $schoolA->id,
         ]);
     }
 

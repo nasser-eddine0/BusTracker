@@ -838,11 +838,11 @@ function SuperAdminDashboard() {
       <aside className="border-r border-line bg-sidebar/95">
         <div className="border-b border-line px-5 py-6">
           <div className="flex items-center gap-3">
-            <div className="grid h-12 w-12 place-items-center overflow-hidden rounded-2xl border border-line bg-white shadow-[var(--shadow-soft)]">
-              <img src="/logo.png" alt="BusTracker logo" className="h-9 w-9 object-contain" />
+            <div className="flex h-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-line bg-white px-2.5 shadow-[var(--shadow-soft)]">
+              <img src="/logo.png" alt="Transpory logo" className="h-7 w-auto object-contain" />
             </div>
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-[0.28em] text-muted">BusTracker SaaS</p>
+              <p className="text-[11px] font-bold uppercase tracking-[0.28em] text-muted">Transpory SaaS</p>
               <h1 className="text-2xl font-extrabold leading-tight text-main">Super Admin</h1>
             </div>
           </div>

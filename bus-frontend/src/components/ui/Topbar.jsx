@@ -35,8 +35,8 @@ function Topbar({ title, notifications = [] }) {
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-center gap-4">
-          <div className="hidden h-14 w-14 items-center justify-center overflow-hidden rounded-[20px] border border-line bg-white shadow-[var(--shadow-soft)] sm:flex">
-            <img src="/logo.png" alt="BusTracker logo" className="h-10 w-10 object-contain" />
+          <div className="hidden h-12 items-center justify-center overflow-hidden rounded-2xl border border-line bg-white px-3 shadow-[var(--shadow-soft)] sm:flex">
+            <img src="/logo.png" alt="Transpory logo" className="h-8 w-auto object-contain" />
           </div>
           <div>
             {title ? <p className="text-sm font-bold uppercase tracking-[0.18em] text-muted">{title}</p> : null}

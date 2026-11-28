@@ -1,5 +1,5 @@
-﻿const fr = {
-  busTracker: "BusTracker",
+const fr = {
+  busTracker: "Transpory",
   menu: "Menu",
   save: "Enregistrer",
   cancel: "Annuler",
@@ -37,7 +37,7 @@
   newAccount: "Nouveau compte",
   createAccount: "Créer un compte",
   email: "Adresse email",
-  emailPlaceholder: "nom@bustracker.app",
+  emailPlaceholder: "nom@transpory.app",
   password: "Mot de passe",
   fullName: "Nom complet",
   phone: "Téléphone",
@@ -54,7 +54,7 @@
   accountCreated: "Compte créé avec succès.",
   fillFields: "Remplissez le nom, l'email et le mot de passe.",
   fillLogin: "Entrez votre email et mot de passe.",
-  loginTitle: "Accéder à votre espace BusTracker.",
+  loginTitle: "Accéder à votre espace Transpory.",
   loginDesc: "Authentification Laravel pour les comptes admin, chauffeur et parent.",
   profileChosen: "Profil choisi",
   signupTitle: "Ajouter un accès pour parent, chauffeur ou administrateur.",
@@ -67,7 +67,7 @@
   driverDesc: "Utiliser de grands boutons pour le trajet et les élèves.",
   parentDesc: "Suivre le bus de votre enfant avec une vue privée.",
 
-  platformTitle: "Plateforme BusTracker",
+  platformTitle: "Plateforme Transpory",
   heroTitle: "Transport scolaire simple, clair et moderne.",
   heroDesc: "Choisissez l'interface que vous souhaitez utiliser. Toute l'application garde la même logique.",
   feature1: "Suivi en direct",
@@ -156,7 +156,7 @@
   cin: "CIN",
   noBus: "Aucun bus",
   whatsapp: "WhatsApp",
-  whatsappMessage: "Bonjour {{name}},\n\nVoici vos identifiants pour BusTracker :\n📧 Email : {{email}}\n🔑 Mot de passe : {{password}}\n🔗 Lien : {{url}}\n\nUtilisez ces identifiants pour vous connecter.",
+  whatsappMessage: "Bonjour {{name}},\n\nVoici vos identifiants pour Transpory :\n📧 Email : {{email}}\n🔑 Mot de passe : {{password}}\n🔗 Lien : {{url}}\n\nUtilisez ces identifiants pour vous connecter.",
   sendingWhatsApp: "Envoi WhatsApp à {{count}} utilisateur(s)...",
   noPhoneError: "Aucun numéro de téléphone disponible pour cet utilisateur.",
   passwordLabel: "Mot de passe",
@@ -164,7 +164,7 @@
   newPassword: "Nouveau mot de passe",
   statusLabel: "Statut",
   sendWhatsapp: "WhatsApp",
-  whatsappMsg: "Bonjour,\nVoici vos accès BusTracker :\nLien: {url}\nEmail: {email}\nMot de passe: {password}",
+  whatsappMsg: "Bonjour,\nVoici vos accès Transpory :\nLien: {url}\nEmail: {email}\nMot de passe: {password}",
 
   manual: "Manuel",
   studentManagement: "Gestion des élèves",
@@ -415,7 +415,7 @@
 };
 
 const ar = {
-  busTracker: "باص تراكر",
+  busTracker: "Transpory",
   menu: "القائمة",
   save: "حفظ",
   cancel: "إلغاء",
@@ -453,7 +453,7 @@ const ar = {
   newAccount: "حساب جديد",
   createAccount: "إنشاء حساب",
   email: "البريد الإلكتروني",
-  emailPlaceholder: "nom@bustracker.app",
+  emailPlaceholder: "nom@transpory.app",
   password: "كلمة المرور",
   fullName: "الاسم الكامل",
   phone: "الهاتف",
@@ -470,7 +470,7 @@ const ar = {
   accountCreated: "تم إنشاء الحساب بنجاح.",
   fillFields: "أدخل الاسم والبريد وكلمة المرور.",
   fillLogin: "أدخل البريد الإلكتروني وكلمة المرور.",
-  loginTitle: "الدخول إلى مساحة باص تراكر.",
+  loginTitle: "الدخول إلى مساحة Transpory.",
   loginDesc: "مصادقة Laravel لحسابات المشرف والسائق وولي الأمر.",
   profileChosen: "الملف المختار",
   signupTitle: "إضافة حساب لولي أمر أو سائق أو مشرف.",
@@ -483,7 +483,7 @@ const ar = {
   driverDesc: "استخدام أزرار كبيرة للرحلة والتلاميذ.",
   parentDesc: "تتبع حافلة طفلك بواجهة خاصة.",
 
-  platformTitle: "منصة باص تراكر",
+  platformTitle: "منصة Transpory",
   heroTitle: "نقل مدرسي بسيط وواضح وعصري.",
   heroDesc: "اختر الواجهة التي تريد استخدامها. التطبيق كله يحافظ على نفس المنطق والأسلوب.",
   feature1: "تتبع مباشر",
@@ -573,7 +573,7 @@ const ar = {
   cin: "رقم الهوية",
   noBus: "بدون حافلة",
   whatsapp: "واتساب",
-  whatsappMessage: "مرحباً {{name}}،\n\nإليك بيانات الدخول لـ باص تراكر:\n📧 البريد الإلكتروني : {{email}}\n🔑 كلمة المرور : {{password}}\n🔗 الرابط : {{url}}\n\nاستخدم هذه البيانات للدخول.",
+  whatsappMessage: "مرحباً {{name}}،\n\nإليك بيانات الدخول لـ Transpory:\n📧 البريد الإلكتروني : {{email}}\n🔑 كلمة المرور : {{password}}\n🔗 الرابط : {{url}}\n\nاستخدم هذه البيانات للدخول.",
   sendingWhatsApp: "جاري الإرسال عبر واتساب إلى {{count}} مستخدم(ين)...",
   noPhoneError: "لا يوجد رقم هاتف متاح لهذا المستخدم.",
   passwordLabel: "كلمة المرور",
@@ -581,7 +581,7 @@ const ar = {
   newPassword: "كلمة مرور جديدة",
   statusLabel: "الحالة",
   sendWhatsapp: "واتساب",
-  whatsappMsg: "مرحباً،\nإليك بيانات الدخول الخاصة بك في باص تراكر:\nالرابط: {url}\nالبريد: {email}\nكلمة المرور: {password}",
+  whatsappMsg: "مرحباً،\nإليك بيانات الدخول الخاصة بك في Transpory:\nالرابط: {url}\nالبريد: {email}\nكلمة المرور: {password}",
 
   manual: "يدوي",
   studentManagement: "إدارة التلاميذ",

@@ -373,8 +373,8 @@ function ParentPage() {
       <header className="sticky top-0 z-40 border-b border-line bg-white/80 backdrop-blur-xl">
         <div className="flex items-center justify-between px-4 py-3">
           <div className="flex items-center gap-3">
-            <div className="grid h-11 w-11 place-items-center overflow-hidden rounded-2xl border border-line bg-white shadow-[var(--shadow-soft)]">
-              <img src="/logo.png" alt="BusTracker logo" className="h-8 w-8 object-contain" />
+            <div className="flex h-11 items-center justify-center overflow-hidden rounded-2xl border border-line bg-white px-2.5 shadow-[var(--shadow-soft)]">
+              <img src="/logo.png" alt="Transpory logo" className="h-7 w-auto object-contain" />
             </div>
             <div>
               <h1 className="text-sm font-extrabold leading-tight text-main">{t("busTracker")}</h1>

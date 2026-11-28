@@ -39,7 +39,7 @@ class SchoolController extends Controller
         $validated = $this->validatedData($request);
 
         return DB::transaction(function () use ($validated, $auditLogger) {
-            $school = School::create($validated);
+            $school = School::create($validated)->refresh();
 
             $auditLogger->log([
                 'action' => 'school_created',
@@ -62,9 +62,10 @@ class SchoolController extends Controller
             $school = School::query()->lockForUpdate()->findOrFail($school->id);
             $before = $school->only(['name', 'subdomain', 'logo_path', 'primary_color', 'max_buses', 'is_active']);
             $validated = $this->validatedData($request, $school);
-            if (array_key_exists('is_active', $validated) && ! $validated['is_active']) {
+            $previousStatus = (bool) $school->is_active;
+            if (array_key_exists('is_active', $validated) && ! $validated['is_active'] && $previousStatus) {
                 $this->queueFirebaseProjection('school_memberships_revoked', ['school_id' => $school->id]);
-            } elseif (array_key_exists('is_active', $validated) && $validated['is_active']) {
+            } elseif (array_key_exists('is_active', $validated) && $validated['is_active'] && ! $previousStatus) {
                 $this->queueFirebaseProjection('school_memberships_resync', ['school_id' => $school->id]);
             }
             $school->update($validated);
@@ -173,6 +174,8 @@ class SchoolController extends Controller
                 'role' => 'admin',
                 'status' => 'active',
             ]);
+
+            app(FirebaseMembershipSynchronizer::class)->enqueue($admin);
 
             $auditLogger->log([
                 'action' => 'school_admin_created',
@@ -365,7 +368,7 @@ class SchoolController extends Controller
     {
         if (in_array($operation, ['school_memberships_revoked', 'school_memberships_resync'], true)
             && isset($context['school_id'])) {
-            $desiredActive = $operation === 'school_memberships_resync';
+            $isResync = $operation === 'school_memberships_resync';
             User::withoutGlobalScope('school')
                 ->where('school_id', (int) $context['school_id'])
                 ->whereIn('role', ['admin', 'driver', 'parent'])
@@ -373,7 +376,7 @@ class SchoolController extends Controller
                 ->each(fn (User $user) => app(FirebaseMembershipSynchronizer::class)->enqueueForSchool(
                     $user,
                     (int) $context['school_id'],
-                    $desiredActive,
+                    $isResync && $user->status === 'active',
                     $user->role,
                 ));
 

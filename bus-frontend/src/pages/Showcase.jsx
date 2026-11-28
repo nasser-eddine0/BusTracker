@@ -44,7 +44,7 @@ function ShowcaseShell({ title, subtitle, sidebar, topbar, children }) {
               <HiTruck />
             </div>
             <div>
-              <p>BusTracker</p>
+              <p>Transpory</p>
               <h1>Dashboard</h1>
             </div>
           </div>
@@ -226,7 +226,7 @@ function AdminPreview() {
               <HiShieldCheck />
             </div>
             <h3>Need help?</h3>
-            <p>Design system block for your BusTracker admin app.</p>
+            <p>Design system block for your Transpory admin app.</p>
             <button>Documentation</button>
           </div>
         </>

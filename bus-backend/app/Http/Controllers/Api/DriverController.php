@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Exceptions\FirebaseRequestException;
 use App\Models\Bus;
 use App\Models\Notification;
 use App\Models\Presence;
@@ -75,59 +74,6 @@ class DriverController extends Controller
         ]);
     }
 
-    public function startTrip(Request $request, NotificationBroadcaster $broadcaster, AdminNotificationRecipients $adminRecipients): JsonResponse
-    {
-        $schoolId = (int) $request->user()->school_id;
-
-        $validated = $request->validate([
-            'busId' => ['required', 'integer', $this->tenantExists('buses', $schoolId)],
-        ]);
-
-        $driver = $request->user();
-        $bus = Bus::query()
-            ->where('school_id', $schoolId)
-            ->where('id', $validated['busId'])
-            ->where('driver_id', $driver->id)
-            ->firstOrFail();
-
-        $trip = $driver->startTrip($bus);
-
-        $bus->update([
-            'trip_status' => 'in_progress',
-            'trip_started_at' => now(),
-            'trip_completed_at' => null,
-        ]);
-
-        foreach ($bus->students()->with('parent')->get() as $student) {
-            $this->createParentNotification(
-                $student,
-                $bus,
-                $trip,
-                $driver->id,
-                'trip_started',
-                'Trip started',
-                "{$bus->bus_name} has started the route.",
-                $broadcaster
-            );
-        }
-
-        $this->createAdminNotifications(
-            (int) $bus->school_id,
-            $driver->id,
-            'trip_started',
-            'Trajet demarre',
-            "{$bus->bus_name} a commence sa tournee.",
-            [
-                'busName' => $bus->bus_name,
-                'driverName' => $driver->name,
-            ],
-            $broadcaster,
-            $adminRecipients
-        );
-
-        return response()->json(['message' => 'Trip started.']);
-    }
-
     public function updateStudentStatus(Request $request, Student $student, NotificationBroadcaster $broadcaster, AdminNotificationRecipients $adminRecipients): JsonResponse
     {
         $schoolId = (int) $request->user()->school_id;
@@ -176,6 +122,7 @@ class DriverController extends Controller
             'student_id' => (int) $student->id,
             'trip_id' => $trip?->id ? (int) $trip->id : null,
             'school_id' => (int) $schoolId,
+            'status' => $validated['status'],
         ], fn (FirebaseService $firebase) => $firebase->updateStudentStatus((int) $student->id, $validated['status'], $trip));
 
         $statusLabels = ['mounted' => 'got on the bus', 'in_bus' => 'got on the bus', 'absent' => 'is absent today'];
@@ -225,6 +172,7 @@ class DriverController extends Controller
         }
 
         $notification = Notification::create([
+            'school_id' => (int) $bus->school_id,
             'recipient_user_id' => $student->parent_id,
             'parent_id' => $student->parent_id,
             'student_id' => $student->id,
@@ -343,16 +291,5 @@ class DriverController extends Controller
     private function tenantExists(string $table, int $schoolId, string $column = 'id'): \Illuminate\Validation\Rules\Exists
     {
         return Rule::exists($table, $column)->where(fn ($query) => $query->where('school_id', $schoolId));
-    }
-
-    private function projectRealtime(string $event, array $context, callable $callback): void
-    {
-        try {
-            $callback(app(FirebaseService::class));
-        } catch (FirebaseRequestException $exception) {
-            Log::warning("Firebase realtime projection failed: {$event}", $context + [
-                'error' => $exception->getMessage(),
-            ]);
-        }
     }
 }

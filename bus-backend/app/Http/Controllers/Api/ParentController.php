@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Exceptions\FirebaseRequestException;
 use App\Http\Controllers\Controller;
 use App\Models\Bus;
 use App\Models\Notification;
@@ -10,6 +9,7 @@ use App\Models\Presence;
 use App\Models\Student;
 use App\Models\Trip;
 use App\Services\AdminNotificationRecipients;
+use App\Services\FirebaseMembershipSynchronizer;
 use App\Services\FirebaseService;
 use App\Services\NotificationBroadcaster;
 use Illuminate\Http\JsonResponse;
@@ -103,15 +103,7 @@ class ParentController extends Controller
             $student->update(['parent_id' => $parent->id]);
         });
 
-        try {
-            app(FirebaseService::class)->createCustomTokenForUser($parent->id);
-        } catch (FirebaseRequestException $exception) {
-            Log::warning('Failed to update Firebase membership after child link.', [
-                'user_id' => $parent->id,
-                'school_id' => $student->school_id,
-                'error' => $exception->getMessage(),
-            ]);
-        }
+        app(FirebaseMembershipSynchronizer::class)->enqueue($parent->fresh());
 
         return response()->json([
             'message' => 'Child linked successfully.',
@@ -192,11 +184,13 @@ class ParentController extends Controller
                 'student_id' => (int) $student->id,
                 'trip_id' => (int) $trip->id,
                 'school_id' => (int) $schoolId,
+                'status' => 'ready',
             ], fn (FirebaseService $firebase) => $firebase->updateTripAttendance($trip, (int) $student->id, 'ready'));
         }
 
         if ($student->bus?->driver_id) {
             $notification = Notification::create([
+                'school_id' => $schoolId,
                 'recipient_user_id' => $student->bus->driver_id,
                 'parent_id' => $parent->id,
                 'student_id' => $student->id,
@@ -259,11 +253,13 @@ class ParentController extends Controller
                 'student_id' => (int) $student->id,
                 'trip_id' => (int) $trip->id,
                 'school_id' => (int) $schoolId,
+                'status' => 'absent',
             ], fn (FirebaseService $firebase) => $firebase->updateTripAttendance($trip, (int) $student->id, 'absent'));
         }
 
         if ($student->bus?->driver_id) {
             $notification = Notification::create([
+                'school_id' => $schoolId,
                 'recipient_user_id' => $student->bus->driver_id,
                 'parent_id' => $parent->id,
                 'student_id' => $student->id,
@@ -400,16 +396,5 @@ class ParentController extends Controller
     private function tenantExists(string $table, int $schoolId, string $column = 'id'): Exists
     {
         return Rule::exists($table, $column)->where(fn ($query) => $query->where('school_id', $schoolId));
-    }
-
-    private function projectRealtime(string $event, array $context, callable $callback): void
-    {
-        try {
-            $callback(app(FirebaseService::class));
-        } catch (FirebaseRequestException $exception) {
-            Log::warning("Firebase realtime projection failed: {$event}", $context + [
-                'error' => $exception->getMessage(),
-            ]);
-        }
     }
 }

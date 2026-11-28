@@ -28,8 +28,8 @@ class BillingController extends Controller
 
         $validated = $request->validate([
             'plan_id' => ['required', Rule::in(array_keys($this->plans()))],
-            'success_url' => ['required', 'url'],
-            'cancel_url' => ['required', 'url'],
+            'success_url' => $this->allowedRedirectUrlRule(),
+            'cancel_url' => $this->allowedRedirectUrlRule(),
         ]);
 
         $plan = $this->plans()[$validated['plan_id']];
@@ -78,7 +78,7 @@ class BillingController extends Controller
         abort_if(!$school->stripe_customer_id, 422, 'No Stripe customer exists for this school yet.');
 
         $validated = $request->validate([
-            'return_url' => ['required', 'url'],
+            'return_url' => $this->allowedRedirectUrlRule(),
         ]);
 
         $stripe = new StripeClient(config('services.stripe.secret'));
@@ -168,5 +168,51 @@ class BillingController extends Controller
             'is_on_grace_period' => $school->isOnGracePeriod(),
             'has_expired' => $school->hasExpired(),
         ];
+    }
+
+    private function allowedRedirectUrlRule(): array
+    {
+        return [
+            'required',
+            'url',
+            function (string $attribute, mixed $value, \Closure $fail): void {
+                if (! is_string($value) || ! $this->isAllowedRedirectUrl($value)) {
+                    $fail("The {$attribute} must match an allowed application origin.");
+                }
+            },
+        ];
+    }
+
+    private function isAllowedRedirectUrl(string $url): bool
+    {
+        $parsed = parse_url($url);
+        if (! is_array($parsed) || empty($parsed['scheme']) || empty($parsed['host'])) {
+            return false;
+        }
+
+        $scheme = strtolower($parsed['scheme']);
+        if (! in_array($scheme, ['http', 'https'], true)) {
+            return false;
+        }
+
+        $origin = $scheme.'://'.strtolower($parsed['host']).(isset($parsed['port']) ? ':'.$parsed['port'] : '');
+
+        $allowedOrigins = array_filter(array_merge(
+            config('cors.allowed_origins', []),
+            [config('app.url')]
+        ));
+
+        foreach ($allowedOrigins as $allowed) {
+            $allowedParsed = parse_url(trim((string) $allowed));
+            if (! is_array($allowedParsed) || empty($allowedParsed['scheme']) || empty($allowedParsed['host'])) {
+                continue;
+            }
+            $allowedOrigin = strtolower($allowedParsed['scheme']).'://'.strtolower($allowedParsed['host']).(isset($allowedParsed['port']) ? ':'.$allowedParsed['port'] : '');
+            if ($origin === $allowedOrigin) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

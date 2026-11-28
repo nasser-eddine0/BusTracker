@@ -1,10 +1,12 @@
 import { expect, test } from "@playwright/test";
 
-test("welcome page opens role selection from the sign-in button", async ({ page }) => {
+test("minimal welcome screen opens role selection from its only action", async ({ page }) => {
   await page.goto("/");
 
   const signIn = page.getByRole("link", { name: "Sign In", exact: true });
-  await expect(page.locator(".welcome-background-full")).toBeVisible();
+  await expect(page.locator(".welcome-minimal-photo")).toBeVisible();
+  await expect(page.locator(".welcome-page img")).toHaveCount(1);
+  await expect(page.locator(".welcome-page a")).toHaveCount(1);
   await expect(signIn).toBeVisible();
   await expect(signIn).toHaveAttribute("href", "/choose-role");
 
@@ -16,19 +18,28 @@ test("welcome page opens role selection from the sign-in button", async ({ page 
   await expect(page.getByRole("heading", { name: /Transport scolaire|نقل مدرسي/ })).toBeVisible();
 });
 
-test("welcome button motion resets and respects reduced motion", async ({ page }) => {
-  await page.goto("/");
-  const signIn = page.getByRole("link", { name: "Sign In", exact: true });
-  const bounds = await signIn.boundingBox();
+test("minimal welcome screen is responsive without scrolling", async ({ page }) => {
+  for (const viewport of [
+    { width: 1440, height: 1000 },
+    { width: 1024, height: 768 },
+    { width: 768, height: 1024 },
+    { width: 390, height: 844 },
+    { width: 360, height: 800 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/");
+    await expect(page.locator(".welcome-minimal-photo")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Sign In", exact: true })).toBeVisible();
 
-  await page.mouse.move(bounds.x + bounds.width - 8, bounds.y + bounds.height - 8);
-  await expect(signIn).not.toHaveCSS("transform", "none");
-  await page.mouse.move(0, 0);
-  await expect(signIn).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 0)");
-
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.mouse.move(bounds.x + bounds.width - 8, bounds.y + bounds.height - 8);
-  await expect(signIn).toHaveCSS("transform", "none");
+    const dimensions = await page.evaluate(() => ({
+      clientWidth: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+      clientHeight: document.documentElement.clientHeight,
+      scrollHeight: document.documentElement.scrollHeight,
+    }));
+    expect(dimensions.scrollWidth).toBe(dimensions.clientWidth);
+    expect(dimensions.scrollHeight).toBe(dimensions.clientHeight);
+  }
 });
 
 test("welcome image waits for loading before the continuous focus reveal", async ({ page }) => {
@@ -45,25 +56,21 @@ test("welcome image waits for loading before the continuous focus reveal", async
   await page.goto("/", { waitUntil: "domcontentloaded" });
 
   const pageRoot = page.locator(".welcome-page");
-  const placeholder = page.locator(".welcome-background-placeholder");
-  const fullImage = page.locator(".welcome-background-full");
+  const fullImage = page.locator(".welcome-minimal-photo");
 
-  await expect(pageRoot).toHaveAttribute("data-image-phase", "loading");
-  await expect(placeholder).toHaveCSS("opacity", "1");
-  await expect(fullImage).toHaveCSS("opacity", "0");
-  await expect(fullImage).toHaveCSS("filter", "blur(28px) brightness(0.78) saturate(0.88)");
+  await expect(pageRoot).toHaveAttribute("data-image-ready", "false");
+  await expect(fullImage).toHaveCSS("opacity", "0.84");
+  await expect(fullImage).toHaveCSS("filter", "blur(18px) brightness(0.92) saturate(0.94)");
 
   releaseFullImage();
 
-  await expect(pageRoot).toHaveAttribute("data-image-phase", "covering");
-  await expect(fullImage).toHaveCSS("filter", "blur(28px) brightness(0.78) saturate(0.88)");
-  await expect(pageRoot).toHaveAttribute("data-image-phase", "revealing");
+  await expect(pageRoot).toHaveAttribute("data-image-ready", "true");
 
   const blurSamples = await fullImage.evaluate(async (image) => {
     const samples = [];
     const startedAt = performance.now();
 
-    while (performance.now() - startedAt < 3300) {
+    while (performance.now() - startedAt < 1750) {
       const match = getComputedStyle(image).filter.match(/blur\(([\d.]+)px\)/);
       samples.push(match ? Number(match[1]) : 0);
       await new Promise(requestAnimationFrame);
@@ -80,20 +87,17 @@ test("welcome image waits for loading before the continuous focus reveal", async
     expect(blurSamples[index]).toBeLessThanOrEqual(blurSamples[index - 1] + 0.05);
   }
 
-  await expect(fullImage).toHaveCSS("filter", "blur(0px) brightness(1) saturate(1)");
+  await expect(fullImage).toHaveCSS("filter", "blur(0px) brightness(1.02) saturate(1.03)");
   await expect(fullImage).toHaveCSS("opacity", "1");
-  await expect(placeholder).toHaveCSS("opacity", "0");
 });
 
 test("welcome image is immediately sharp with reduced motion", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
 
-  const fullImage = page.locator(".welcome-background-full");
-  const placeholder = page.locator(".welcome-background-placeholder");
+  const fullImage = page.locator(".welcome-minimal-photo");
 
-  await expect(fullImage).toHaveCSS("filter", "blur(0px) brightness(1) saturate(1)");
+  await expect(fullImage).toHaveCSS("filter", "none");
   await expect(fullImage).toHaveCSS("opacity", "1");
-  await expect(fullImage).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 0)");
-  await expect(placeholder).toHaveCSS("opacity", "0");
+  await expect(fullImage).toHaveCSS("transform", "none");
 });

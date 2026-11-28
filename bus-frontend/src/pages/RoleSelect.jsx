@@ -25,8 +25,8 @@ function RoleSelect() {
           <div className="relative z-10 space-y-8">
             <div className="space-y-4">
               <div className="flex items-center gap-3">
-                <div className="flex h-14 w-14 items-center justify-center rounded-[20px] border border-line bg-white shadow-[var(--shadow-soft)]">
-                  <img src="/logo.png" alt="BusTracker logo" className="h-10 w-10 object-contain" />
+                <div className="flex h-14 items-center justify-center overflow-hidden rounded-[20px] border border-line bg-white px-4 shadow-[var(--shadow-soft)]">
+                  <img src="/logo.png" alt="Transpory logo" className="h-9 w-auto object-contain" />
                 </div>
                 <div className="inline-flex rounded-full bg-accent/12 px-4 py-2 text-sm font-semibold text-accent">{t("platformTitle")}</div>
                 <LangSwitcher />

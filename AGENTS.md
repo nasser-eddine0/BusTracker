@@ -49,3 +49,16 @@ Update only documentation relevant to the actual change.
 | Tests and verification | [TESTING.md](TESTING.md) |
 | Coding patterns | [CODE_STYLE.md](CODE_STYLE.md) |
 | Product scope | [PRD.md](PRD.md) |
+
+## Agent Operating Rules (mandatory)
+- Never commit, push, reset, rebase, or force-push. The owner commits.
+- Never delete source files unless the task names the file and proves deletion is safe.
+- Never use real school/child/driver/GPS data or production credentials. Never print secrets or tokens.
+- Never touch the normal MySQL database. Use a temporary SQLite file and prove the active DB path first.
+- Do not weaken database.rules.json or edit tests just to make them pass.
+- Firebase emulator tests: project demo-bustracker, namespace demo-bustracker-default-rtdb, JS clients use connectDatabaseEmulator(db,"127.0.0.1",9000). FIREBASE_SYNC_DRIVER=emulator is allowed only with APP_ENV testing/local, http, loopback. Default driver is kreait.
+- Emulator results never prove real Firebase behavior (Kreait OAuth, real token validation).
+- Report PASS only for commands that ran and exited successfully. Stalled or manually stopped = NOT VERIFIED.
+- EPERM on dist/.npmrc/cache or blocked downloads inside the sandbox are sandbox limitations: do not change project code to work around them.
+- Stop only processes you started. Report ports 5176, 8099, 8788, 9000, 9099 status.
+- Correction: RetryFirebaseProjection is now wired through FirebaseMembershipSynchronizer.
