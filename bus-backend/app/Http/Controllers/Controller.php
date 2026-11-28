@@ -4,12 +4,39 @@ namespace App\Http\Controllers;
 
 use App\Jobs\RetryFirebaseProjection;
 use App\Models\FirebaseSyncFailure;
+use App\Models\User;
 use App\Services\FirebaseService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Throwable;
 
 abstract class Controller
 {
+    /**
+     * Create a one-time hashed activation/invite token stored in password_reset_tokens.
+     *
+     * @return array{email: string, token: string, expires_in_hours: int}
+     */
+    protected function createOneTimeInviteToken(User $user): array
+    {
+        $plainToken = Str::random(64);
+        $email = strtolower($user->email);
+
+        DB::table('password_reset_tokens')->updateOrInsert(
+            ['email' => $email],
+            [
+                'token' => hash('sha256', $plainToken),
+                'created_at' => now(),
+            ]
+        );
+
+        return [
+            'email' => $email,
+            'token' => $plainToken,
+            'expires_in_hours' => 24,
+        ];
+    }
     /**
      * Project a realtime event to Firebase, recording a durable retry job if projection fails.
      */

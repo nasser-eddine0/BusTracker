@@ -7,6 +7,8 @@ use App\Models\User;
 use App\Services\AuditLogger;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 
@@ -38,6 +40,67 @@ class AuthController extends Controller
             'token_type' => 'Bearer',
             'user' => $this->serializeUser($user),
         ], 201);
+    }
+
+    public function activateAccount(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'email' => ['required', 'string', 'email'],
+            'token' => ['required', 'string', 'min:32'],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
+        ]);
+
+        $email = strtolower(trim($validated['email']));
+        $tokenHash = hash('sha256', $validated['token']);
+
+        $activated = DB::transaction(function () use ($email, $tokenHash, $validated): bool {
+            $record = DB::table('password_reset_tokens')
+                ->where('email', $email)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $record || ! $record->created_at || Carbon::parse($record->created_at)->addHours(24)->isPast()) {
+                return false;
+            }
+
+            if (! hash_equals((string) $record->token, $tokenHash)) {
+                return false;
+            }
+
+            $user = User::withoutGlobalScope('school')
+                ->with('school')
+                ->where('email', $email)
+                ->first();
+
+            if (! $user || $user->trashed() || $user->status !== 'active') {
+                return false;
+            }
+
+            if ($user->school_id !== null && ! $user->school?->is_active) {
+                return false;
+            }
+
+            $user->update([
+                'password' => $validated['password'],
+                'email_verified_at' => $user->email_verified_at ?? now(),
+            ]);
+
+            $user->tokens()->delete();
+
+            DB::table('password_reset_tokens')->where('email', $email)->delete();
+
+            return true;
+        });
+
+        if (! $activated) {
+            return response()->json([
+                'message' => 'This activation link is invalid or has expired.',
+            ], 422);
+        }
+
+        return response()->json([
+            'message' => 'Account activated successfully. You can now sign in.',
+        ]);
     }
 
     public function login(Request $request, AuditLogger $auditLogger): JsonResponse

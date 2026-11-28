@@ -6,6 +6,7 @@ import {
   createAdminUser,
   deleteAdminUser,
   disableAdminUser,
+  generateAdminUserInviteLink,
   updateAdminUser,
   bulkDeleteAdminUsers,
 } from "../../../api/admin";
@@ -174,47 +175,59 @@ function UsersPage({ drivers, parents, buses, onRefresh, setBootstrap }) {
     }
   };
 
-  const handleSendWhatsApp = (user) => {
-    const appUrl = window.location.origin;
-    const message = t("whatsappMessage", {
-      name: user.name,
-      email: user.email,
-      password: t("password"),
-      url: appUrl,
-    });
-
-    const phone = user.phone?.replace(/[^0-9]/g, '');
+  const handleSendWhatsApp = async (user) => {
+    const phone = user.phone?.replace(/[^0-9]/g, "");
     if (!phone) {
       toast.error(t("noPhoneError"));
       return;
     }
 
-    const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
-    window.open(whatsappUrl, '_blank');
+    try {
+      const { data } = await generateAdminUserInviteLink(user.id);
+      const activationUrl = `${window.location.origin}/activate?token=${encodeURIComponent(data.token)}&email=${encodeURIComponent(data.email)}`;
+      const message = t("whatsappInviteMessage", {
+        name: user.name,
+        email: data.email,
+        url: activationUrl,
+      });
+
+      const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+      window.open(whatsappUrl, "_blank");
+    } catch (error) {
+      toast.error(error?.response?.data?.message || t("saveError"));
+    }
   };
 
-  const handleBulkSendWhatsApp = () => {
-    const selectedUsers = currentItems.filter((u) => selectedIds.includes(u.id));
-    const appUrl = window.location.origin;
-
-    selectedUsers.forEach((user, index) => {
-      setTimeout(() => {
-        const message = t("whatsappMessage", {
-          name: user.name,
-          email: user.email,
-          password: t("password"),
-          url: appUrl,
-        });
-
-        const phone = user.phone?.replace(/[^0-9]/g, '');
-        if (phone) {
-          const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
-          window.open(whatsappUrl, '_blank');
-        }
-      }, index * 500); // 500ms delay between each to prevent popup blocking
-    });
+  const handleBulkSendWhatsApp = async () => {
+    const selectedUsers = currentItems.filter((u) => selectedIds.includes(u.id) && u.phone?.replace(/[^0-9]/g, ""));
+    if (!selectedUsers.length) {
+      toast.error(t("noPhoneError"));
+      return;
+    }
 
     toast.success(t("sendingWhatsApp", { count: selectedUsers.length }));
+
+    for (let index = 0; index < selectedUsers.length; index += 1) {
+      const user = selectedUsers[index];
+      const phone = user.phone.replace(/[^0-9]/g, "");
+
+      try {
+        const { data } = await generateAdminUserInviteLink(user.id);
+        const activationUrl = `${window.location.origin}/activate?token=${encodeURIComponent(data.token)}&email=${encodeURIComponent(data.email)}`;
+        const message = t("whatsappInviteMessage", {
+          name: user.name,
+          email: data.email,
+          url: activationUrl,
+        });
+        const whatsappUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+
+        setTimeout(() => {
+          window.open(whatsappUrl, "_blank");
+        }, index * 500);
+      } catch (error) {
+        toast.error(error?.response?.data?.message || t("saveError"));
+      }
+    }
   };
 
   return (

@@ -321,6 +321,30 @@ class SchoolController extends Controller
         });
     }
 
+    public function generateAdminInviteLink(User $user, AuditLogger $auditLogger): JsonResponse
+    {
+        if ($user->role !== 'admin') {
+            return response()->json(['message' => 'Invite links can only be generated for school administrator accounts.'], 422);
+        }
+
+        if ($user->status !== 'active') {
+            return response()->json(['message' => 'Cannot generate an invite link for an inactive administrator.'], 422);
+        }
+
+        $invite = $this->createOneTimeInviteToken($user);
+
+        $auditLogger->log([
+            'action' => 'school_admin_invite_generated',
+            'severity' => 'info',
+            'description' => 'Super admin generated a one-time activation link for a school administrator.',
+            'auditable' => $user,
+            'school_id' => $user->school_id,
+            'new_values' => ['email' => $invite['email'], 'expires_in_hours' => $invite['expires_in_hours']],
+        ]);
+
+        return response()->json($invite);
+    }
+
     public function destroyAdmin(User $user, AuditLogger $auditLogger): JsonResponse
     {
         return DB::transaction(function () use ($user, $auditLogger) {

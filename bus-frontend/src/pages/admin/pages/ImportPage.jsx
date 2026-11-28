@@ -1,12 +1,13 @@
 import { useState } from "react";
 import toast from "react-hot-toast";
 import { HiCloudUpload } from "react-icons/hi";
-import { HiPencilSquare, HiUserPlus, HiTrash } from "react-icons/hi2";
+import { HiArrowDownTray, HiPencilSquare, HiUserPlus, HiTrash } from "react-icons/hi2";
 import {
   createAdminStudent,
   updateAdminStudent,
   deleteAdminStudent,
   bulkDeleteAdminStudents,
+  exportAdminStudents,
 } from "../../../api/admin";
 import ActionButton from "../../../components/ui/ActionButton";
 import PanelCard from "../../../components/ui/PanelCard";
@@ -111,6 +112,27 @@ function ImportPage({ students, parents, buses, onRefresh }) {
           <SectionHeader eyebrow={t("manual")} title={t("studentManagement")} description={t("studentManagementDesc")} />
           <div className="flex flex-wrap gap-3">
             <input className="app-input h-10 w-full sm:w-[260px]" placeholder={t("searchPlaceholder")} value={search} onChange={(event) => setSearch(event.target.value)} />
+            <ActionButton
+              variant="soft"
+              onClick={async () => {
+                try {
+                  const blob = await exportAdminStudents();
+                  const url = window.URL.createObjectURL(blob);
+                  const link = document.createElement("a");
+                  link.href = url;
+                  link.download = "students-export.csv";
+                  document.body.appendChild(link);
+                  link.click();
+                  link.remove();
+                  window.URL.revokeObjectURL(url);
+                } catch {
+                  toast.error(t("saveError"));
+                }
+              }}
+            >
+              <HiArrowDownTray />
+              Export CSV
+            </ActionButton>
             <ActionButton onClick={() => { setEditingStudent(null); setForm(emptyStudentForm); setShowForm(true); }}>
               <HiUserPlus />
               {t("addStudent")}

@@ -806,6 +806,117 @@ class TenantIsolationTest extends TestCase
         ]);
     }
 
+    public function test_school_admin_cannot_disable_or_delete_driver_with_active_trip(): void
+    {
+        [$school, , $admin] = $this->tenantFixture();
+
+        $driver = User::create([
+            'school_id' => $school->id,
+            'name' => 'Active Trip Driver',
+            'email' => 'active-trip-driver@example.com',
+            'password' => 'password123',
+            'role' => 'driver',
+            'status' => 'active',
+        ]);
+
+        $bus = Bus::create([
+            'school_id' => $school->id,
+            'bus_name' => 'Driver Guard Bus',
+            'route_name' => 'Guard Route',
+            'plate_number' => 'GUARD-DRV-1',
+            'capacity' => 20,
+            'driver_id' => $driver->id,
+            'trip_status' => 'in_progress',
+        ]);
+
+        Trip::create([
+            'school_id' => $school->id,
+            'bus_id' => $bus->id,
+            'driver_id' => $driver->id,
+            'type' => 'aller',
+            'status' => 'in_progress',
+            'trip_date' => now(),
+            'started_at' => now(),
+        ]);
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/admin/users/{$driver->id}/disable")
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'Cannot disable a driver with an active trip in progress.');
+
+        $this->actingAs($admin, 'sanctum')
+            ->deleteJson("/api/admin/users/{$driver->id}")
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'Cannot delete a driver with an active trip in progress.');
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/admin/users/bulk-delete', ['userIds' => [$driver->id]])
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'Cannot delete a driver with an active trip in progress.');
+    }
+
+    public function test_school_admin_can_manage_school_settings_export_students_and_view_real_reports(): void
+    {
+        [$schoolA, $schoolB, $adminA] = $this->tenantFixture();
+
+        Student::create([
+            'school_id' => $schoolA->id,
+            'full_name' => '=SUM(A1:A2)',
+            'grade' => 'CM2',
+            'address' => 'Rue 1',
+            'reg_code' => 'EXP-A-1',
+            'status' => 'waiting',
+        ]);
+
+        Student::create([
+            'school_id' => $schoolB->id,
+            'full_name' => 'Secret School B Student',
+            'grade' => 'CM2',
+            'address' => 'Rue 2',
+            'reg_code' => 'EXP-B-1',
+            'status' => 'waiting',
+        ]);
+
+        $this->actingAs($adminA, 'sanctum')
+            ->putJson('/api/admin/school-settings', [
+                'name' => 'Ecole Al Nour Updated',
+                'address' => '12 Avenue Hassan II',
+                'phone' => '+212522000000',
+                'email' => 'contact@alnour.ma',
+                'schoolHours' => '08:00 - 16:30',
+                'holidays' => 'Eid Al Fitr',
+                'max_buses' => 9999,
+                'is_active' => false,
+            ])
+            ->assertOk()
+            ->assertJsonPath('settings.name', 'Ecole Al Nour Updated')
+            ->assertJsonPath('settings.maxBuses', 20);
+
+        $this->assertTrue($schoolA->fresh()->is_active);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'school_settings_updated',
+            'school_id' => $schoolA->id,
+        ]);
+
+        $exportResponse = $this->actingAs($adminA, 'sanctum')
+            ->get('/api/admin/students/export')
+            ->assertOk();
+
+        $csv = $exportResponse->getContent();
+        $this->assertStringContainsString("'=SUM(A1:A2)", $csv);
+        $this->assertStringNotContainsString('Secret School B Student', $csv);
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'students_exported',
+            'school_id' => $schoolA->id,
+        ]);
+
+        $this->actingAs($adminA, 'sanctum')
+            ->getJson('/api/admin/reports')
+            ->assertOk()
+            ->assertJsonPath('summary.totalStudents', 1)
+            ->assertJsonStructure(['summary', 'busUtilization', 'recentTrips', 'recentNotifications']);
+    }
+
     public function test_school_admin_cannot_store_out_of_range_student_pickup_coordinates(): void
     {
         [$school, , $admin] = $this->tenantFixture();

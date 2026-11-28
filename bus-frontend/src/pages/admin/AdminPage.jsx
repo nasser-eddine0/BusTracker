@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import toast from "react-hot-toast";
 import { HiCreditCard, HiDatabase, HiHome, HiSparkles, HiTruck, HiUserGroup } from "react-icons/hi";
-import { HiClipboardDocumentList, HiUsers } from "react-icons/hi2";
+import { HiClipboardDocumentList, HiCog6Tooth, HiUsers } from "react-icons/hi2";
 import { fetchAdminBootstrap } from "../../api/admin";
 import AppShell from "../../components/ui/AppShell";
 import { useRealtime } from "../../context/useRealtime";
@@ -16,6 +16,7 @@ import DashboardPage from "./pages/DashboardPage";
 import FleetPage from "./pages/FleetPage";
 import ImportPage from "./pages/ImportPage";
 import SchoolAdminBilling from "./pages/SchoolAdminBilling";
+import SchoolSettingsPage from "./pages/SchoolSettingsPage";
 import UsersPage from "./pages/UsersPage";
 
 const MotionDiv = motion.div;
@@ -45,6 +46,7 @@ function AdminPage() {
         HiClipboardDocumentList,
         HiSparkles,
         HiCreditCard,
+        HiCog6Tooth,
       }),
     [t]
   );
@@ -142,6 +144,7 @@ function AdminPage() {
             <Route path="assignments" element={<AssignmentsPage buses={buses} students={students} onRefresh={refreshAdminData} />} />
             <Route path="reports" element={<AdminDashboard buses={buses} students={students} drivers={drivers} parents={parents} notifications={adminNotifications} summary={bootstrap.summary || {}} activeTrips={activeTrips} initialTab="archive" />} />
             <Route path="billing" element={<SchoolAdminBilling />} />
+            <Route path="settings" element={<SchoolSettingsPage />} />
             <Route path="*" element={<Navigate to="dashboard" replace />} />
           </Routes>
         </MotionDiv>

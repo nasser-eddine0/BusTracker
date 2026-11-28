@@ -6,6 +6,7 @@ import {
   FiEdit2,
   FiFileText,
   FiGrid,
+  FiLink,
   FiLock,
   FiPlus,
   FiRefreshCw,
@@ -307,6 +308,22 @@ function SuperAdminDashboard() {
     setAdminModalOpen(false);
     setAdminSchool(null);
     setAdminForm(emptyAdminForm);
+  };
+
+  const handleInviteAdmin = async (admin) => {
+    try {
+      const response = await api.post(`/super-admin/admins/${admin.id}/invite-link`);
+      const { token, email } = response.data;
+      const activationUrl = `${window.location.origin}/activate?token=${encodeURIComponent(token)}&email=${encodeURIComponent(email)}`;
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(activationUrl);
+        toast.success(`Activation link copied for ${admin.name}.`);
+      } else {
+        toast.success(`Activation link generated for ${admin.name}.`);
+      }
+    } catch (error) {
+      toast.error(error?.response?.data?.message || "Failed to generate invite link.");
+    }
   };
 
   const openEditAdmin = (admin) => {
@@ -801,12 +818,19 @@ function SuperAdminDashboard() {
                       </span>
                     </td>
                     <td className="px-5 py-4 text-right">
-                      <button type="button" onClick={() => openEditAdmin(admin)} className="inline-flex h-9 items-center gap-2 rounded-full border border-line bg-white px-3 text-sm font-semibold text-main hover:bg-accent-soft">
-                        <FiEdit2 /> Edit
-                      </button>
+                      <div className="inline-flex items-center gap-2">
+                        {admin.role === "admin" && admin.status === "active" ? (
+                          <button type="button" onClick={() => handleInviteAdmin(admin)} className="inline-flex h-9 items-center gap-2 rounded-full border border-emerald-200 bg-white px-3 text-sm font-semibold text-emerald-700 hover:bg-emerald-50">
+                            <FiLink /> Invite
+                          </button>
+                        ) : null}
+                        <button type="button" onClick={() => openEditAdmin(admin)} className="inline-flex h-9 items-center gap-2 rounded-full border border-line bg-white px-3 text-sm font-semibold text-main hover:bg-accent-soft">
+                          <FiEdit2 /> Edit
+                        </button>
                         <button type="button" onClick={() => deleteAdmin(admin)} aria-label={`Delete ${admin.name}`} className="inline-flex h-9 items-center gap-2 rounded-full border border-rose-200 bg-white px-3 text-sm font-semibold text-rose-700 hover:bg-rose-50">
                           <FiX /> Delete
                         </button>
+                      </div>
                     </td>
                   </tr>
                 ))

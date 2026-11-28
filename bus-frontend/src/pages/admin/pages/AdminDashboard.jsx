@@ -1,10 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { HiChartBar, HiClock, HiLocationMarker, HiTable } from "react-icons/hi";
 import { HiBell } from "react-icons/hi2";
 import PanelCard from "../../../components/ui/PanelCard";
 import StatCard from "../../../components/ui/StatCard";
+import { fetchAdminReports } from "../../../api/admin";
 import { useLanguage } from "../../../i18n";
-import { buildAdminDashboardMockData } from "../mockDashboardData";
 import AnalyticsView from "../views/AnalyticsView";
 import ArchiveView from "../views/ArchiveView";
 import LiveAdminView from "../views/LiveAdminView";
@@ -15,14 +15,25 @@ const TABS = [
   { id: "analytics", label: "Analytics", icon: HiChartBar },
 ];
 
-function AdminDashboard({ buses, students, parents, notifications, summary, activeTrips, initialTab = "live" }) {
+function AdminDashboard({ buses, notifications, activeTrips, initialTab = "live" }) {
   const [activeTab, setActiveTab] = useState(initialTab);
   const { t } = useLanguage();
+  const [reportData, setReportData] = useState(null);
 
-  const dashboardData = useMemo(
-    () => buildAdminDashboardMockData({ students, buses, parents, notifications, summary, activeTrips }),
-    [students, buses, parents, notifications, summary, activeTrips]
-  );
+  useEffect(() => {
+    let active = true;
+    fetchAdminReports()
+      .then((data) => {
+        if (active) setReportData(data);
+      })
+      .catch(() => {
+        if (active) setReportData(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const liveTrips = useMemo(() => Object.entries(activeTrips || {})
     .filter(([, trip]) => ["active", "in_progress"].includes(trip?.status))
@@ -45,6 +56,57 @@ function AdminDashboard({ buses, students, parents, notifications, summary, acti
     () => buses.filter((bus) => liveTrips.some((trip) => String(trip.busId) === String(bus.id))),
     [buses, liveTrips]
   );
+
+  const dashboardData = useMemo(() => {
+    const summary = reportData?.summary || {};
+    const statuses = summary.studentStatuses || {};
+    const recentTrips = reportData?.recentTrips || [];
+    const recentNotifications = reportData?.recentNotifications || notifications || [];
+
+    const archiveTrips = recentTrips.map((trip) => ({
+      id: trip.id,
+      busId: trip.busName,
+      driverId: trip.driverName,
+      busName: trip.busName,
+      plateNumber: "-",
+      driverName: trip.driverName,
+      type: trip.type || "aller",
+      status: trip.status,
+      startedAt: trip.startedAt || trip.tripDate,
+      completedAt: trip.completedAt,
+      durationMinutes: trip.durationMinutes ?? 0,
+      attendance: [],
+      mountedCount: trip.mountedCount ?? 0,
+      droppedCount: trip.droppedCount ?? 0,
+      absentCount: trip.absentCount ?? 0,
+    }));
+
+    const analyticsDurations = recentTrips.slice(0, 7).reverse().map((trip) => ({
+      day: trip.tripDate || `#${trip.id}`,
+      aller: trip.type === "aller" ? (trip.durationMinutes ?? 0) : 0,
+      retour: trip.type === "retour" ? (trip.durationMinutes ?? 0) : 0,
+    }));
+
+    const attendanceRate = [
+      { name: "Mounted / Dropped", value: (statuses.mounted || 0) + (statuses.in_bus || 0) + (statuses.dropped || 0), color: "#10b981" },
+      { name: "Waiting / Ready", value: (statuses.waiting || 0) + (statuses.ready || 0), color: "#f59e0b" },
+      { name: "Absent", value: statuses.absent || 0, color: "#f43f5e" },
+    ];
+
+    return {
+      summaryCards: {
+        activeTripsToday: liveTrips.length || summary.activeTrips || 0,
+        totalAbsencesToday: statuses.absent || 0,
+        completedTrips: summary.completedTrips || 0,
+        nudgeSignals: recentNotifications.length,
+      },
+      archiveTrips,
+      nudgeNotifications: recentNotifications,
+      analyticsDurations,
+      attendanceRate,
+      alertsLog: recentNotifications,
+    };
+  }, [liveTrips.length, notifications, reportData]);
 
   return (
     <div className="space-y-6">

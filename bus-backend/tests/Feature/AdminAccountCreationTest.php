@@ -228,4 +228,55 @@ class AdminAccountCreationTest extends TestCase
             password_verify('newPassword123', User::find($adminOne->id)->password)
         );
     }
+
+    public function test_super_admin_can_generate_one_time_invite_link_for_school_admin(): void
+    {
+        $school = School::create([
+            'name' => 'Invite Admin School',
+            'subdomain' => 'invite-admin-school',
+            'max_buses' => 5,
+            'is_active' => true,
+            'subscription_status' => 'active',
+        ]);
+
+        $superAdmin = User::create([
+            'name' => 'Super Admin',
+            'email' => 'super-invite@example.com',
+            'password' => 'password123',
+            'role' => 'super_admin',
+            'status' => 'active',
+        ]);
+
+        $schoolAdmin = User::create([
+            'school_id' => $school->id,
+            'name' => 'New School Admin',
+            'email' => 'new-school-admin@example.com',
+            'password' => 'temp-random-password',
+            'role' => 'admin',
+            'status' => 'active',
+        ]);
+
+        $response = $this->actingAs($superAdmin, 'sanctum')
+            ->postJson("/api/super-admin/admins/{$schoolAdmin->id}/invite-link")
+            ->assertOk()
+            ->assertJsonStructure(['email', 'token', 'expires_in_hours']);
+
+        $this->assertDatabaseHas('audit_logs', [
+            'action' => 'school_admin_invite_generated',
+            'school_id' => $school->id,
+        ]);
+
+        $this->postJson('/api/activate-account', [
+            'email' => 'new-school-admin@example.com',
+            'token' => $response->json('token'),
+            'password' => 'AdminChosenPass123!',
+            'password_confirmation' => 'AdminChosenPass123!',
+        ])->assertOk();
+
+        $this->postJson('/api/login', [
+            'email' => 'new-school-admin@example.com',
+            'password' => 'AdminChosenPass123!',
+            'role' => 'admin',
+        ])->assertOk()->assertJsonStructure(['access_token']);
+    }
 }

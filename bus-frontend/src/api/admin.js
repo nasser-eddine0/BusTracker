@@ -13,6 +13,10 @@ export async function updateAdminUser(userId, payload) {
   return api.put(`/admin/users/${userId}`, payload);
 }
 
+export async function generateAdminUserInviteLink(userId) {
+  return api.post(`/admin/users/${userId}/invite-link`);
+}
+
 export async function disableAdminUser(userId) {
   return api.post(`/admin/users/${userId}/disable`);
 }
@@ -96,5 +100,25 @@ export async function subscribeBillingPlan(payload) {
 
 export async function openBillingPortal(payload) {
   const response = await api.post("/admin/billing/portal", payload);
+  return response.data;
+}
+
+export async function fetchSchoolSettings() {
+  const response = await api.get("/admin/school-settings");
+  return response.data;
+}
+
+export async function updateSchoolSettings(payload) {
+  const response = await api.put("/admin/school-settings", payload);
+  return response.data;
+}
+
+export async function exportAdminStudents() {
+  const response = await api.get("/admin/students/export", { responseType: "blob" });
+  return response.data;
+}
+
+export async function fetchAdminReports() {
+  const response = await api.get("/admin/reports");
   return response.data;
 }

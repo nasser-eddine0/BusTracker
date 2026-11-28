@@ -7,10 +7,12 @@ use App\Imports\HeadersOnlyImport;
 use App\Imports\StudentsImport;
 use App\Models\Bus;
 use App\Models\Notification;
+use App\Models\Presence;
 use App\Models\School;
 use App\Models\Student;
 use App\Models\Trip;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Services\FirebaseMembershipSynchronizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,6 +22,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Exists;
 use Maatwebsite\Excel\Facades\Excel;
+use Symfony\Component\HttpFoundation\Response;
 
 class AdminController extends Controller
 {
@@ -189,6 +192,10 @@ class AdminController extends Controller
             return response()->json(['message' => 'School administrators cannot disable administrator accounts.'], 403);
         }
 
+        if ($user->role === 'driver' && $this->driverHasActiveTrip($schoolId, $user->id)) {
+            return response()->json(['message' => 'Cannot disable a driver with an active trip in progress.'], 422);
+        }
+
         DB::transaction(function () use ($user, $schoolId) {
             $user->update(['status' => 'disabled']);
 
@@ -202,12 +209,35 @@ class AdminController extends Controller
         return response()->json(['message' => 'User disabled.']);
     }
 
+    public function generateInviteLink(Request $request, User $user): JsonResponse
+    {
+        $schoolId = $this->tenantSchoolId($request);
+
+        if ((int) $user->school_id !== $schoolId) {
+            return response()->json(['message' => 'User not found.'], 404);
+        }
+
+        if ($user->role === 'admin' || $user->role === 'super_admin') {
+            return response()->json(['message' => 'School administrators cannot generate invite links for administrator accounts.'], 403);
+        }
+
+        if ($user->status !== 'active') {
+            return response()->json(['message' => 'Cannot generate an invite link for an inactive user.'], 422);
+        }
+
+        return response()->json($this->createOneTimeInviteToken($user));
+    }
+
     public function destroyUser(Request $request, User $user): JsonResponse
     {
         $schoolId = $this->tenantSchoolId($request);
 
         if ($user->role === 'admin' || $user->role === 'super_admin') {
             return response()->json(['message' => 'School administrators cannot delete administrator accounts.'], 403);
+        }
+
+        if ($user->role === 'driver' && $this->driverHasActiveTrip($schoolId, $user->id)) {
+            return response()->json(['message' => 'Cannot delete a driver with an active trip in progress.'], 422);
         }
 
         DB::transaction(function () use ($user, $schoolId) {
@@ -656,6 +686,10 @@ class AdminController extends Controller
             return response()->json(['message' => 'School administrators cannot delete administrator accounts.'], 403);
         }
 
+        if ($this->driverHasActiveTrip($schoolId, $validated['userIds'])) {
+            return response()->json(['message' => 'Cannot delete a driver with an active trip in progress.'], 422);
+        }
+
         $usersToDeactivate = collect();
 
         DB::transaction(function () use ($validated, $schoolId, &$usersToDeactivate) {
@@ -737,6 +771,17 @@ class AdminController extends Controller
             'pickupLng' => ['nullable', 'numeric', 'between:-180,180'],
             'locationConformee' => ['nullable', 'boolean'],
         ]);
+    }
+
+    private function driverHasActiveTrip(int $schoolId, array|int $driverIds): bool
+    {
+        $ids = is_array($driverIds) ? $driverIds : [$driverIds];
+
+        return Trip::query()
+            ->where('school_id', $schoolId)
+            ->whereIn('driver_id', $ids)
+            ->where('status', 'in_progress')
+            ->exists();
     }
 
     private function tenantSchoolId(Request $request): int
@@ -928,5 +973,233 @@ class AdminController extends Controller
                 'createdAt' => optional($notification->date_envoi ?? $notification->created_at)->toIso8601String(),
             ])
             ->all();
+    }
+
+    public function schoolSettings(Request $request): JsonResponse
+    {
+        $school = School::query()->findOrFail($this->tenantSchoolId($request));
+
+        return response()->json([
+            'settings' => $this->serializeSchoolSettings($school),
+        ]);
+    }
+
+    public function updateSchoolSettings(Request $request, AuditLogger $auditLogger): JsonResponse
+    {
+        $school = School::query()->findOrFail($this->tenantSchoolId($request));
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'logoPath' => ['nullable', 'string', 'max:255'],
+            'primaryColor' => ['nullable', 'string', 'max:20'],
+            'address' => ['nullable', 'string', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:40'],
+            'email' => ['nullable', 'email', 'max:255'],
+            'schoolHours' => ['nullable', 'string', 'max:120'],
+            'holidays' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $fields = ['name', 'logo_path', 'primary_color', 'address', 'phone', 'email', 'school_hours', 'holidays'];
+        $before = $school->only($fields);
+
+        $school->update([
+            'name' => $validated['name'],
+            'logo_path' => $validated['logoPath'] ?? $school->logo_path,
+            'primary_color' => $validated['primaryColor'] ?? $school->primary_color,
+            'address' => $validated['address'] ?? null,
+            'phone' => $validated['phone'] ?? null,
+            'email' => isset($validated['email']) ? strtolower($validated['email']) : null,
+            'school_hours' => $validated['schoolHours'] ?? null,
+            'holidays' => $validated['holidays'] ?? null,
+        ]);
+
+        $fresh = $school->fresh();
+        $auditLogger->log([
+            'action' => 'school_settings_updated',
+            'severity' => 'info',
+            'description' => 'School administrator updated school profile settings.',
+            'auditable' => $fresh,
+            'school_id' => $fresh->id,
+            'old_values' => $before,
+            'new_values' => $fresh->only($fields),
+        ]);
+
+        return response()->json([
+            'message' => 'School settings updated.',
+            'settings' => $this->serializeSchoolSettings($fresh),
+        ]);
+    }
+
+    public function exportStudents(Request $request, AuditLogger $auditLogger): Response
+    {
+        $schoolId = $this->tenantSchoolId($request);
+        $students = Student::query()
+            ->where('school_id', $schoolId)
+            ->with(['parent', 'bus'])
+            ->orderBy('full_name')
+            ->get();
+
+        $auditLogger->log([
+            'action' => 'students_exported',
+            'severity' => 'warning',
+            'description' => 'School administrator exported student records as CSV.',
+            'school_id' => $schoolId,
+            'new_values' => ['exported_count' => $students->count()],
+        ]);
+
+        $escapeCsv = static function (?string $value): string {
+            $str = (string) ($value ?? '');
+            if ($str !== '' && in_array($str[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+                $str = "'".$str;
+            }
+
+            return '"'.str_replace('"', '""', $str).'"';
+        };
+
+        $lines = [implode(',', ['id', 'full_name', 'grade', 'address', 'reg_code', 'status', 'bus_name', 'parent_name', 'parent_email', 'parent_phone'])];
+        foreach ($students as $student) {
+            $lines[] = implode(',', [
+                $escapeCsv((string) $student->id),
+                $escapeCsv($student->full_name),
+                $escapeCsv($student->grade),
+                $escapeCsv($student->address),
+                $escapeCsv($student->reg_code),
+                $escapeCsv($student->status),
+                $escapeCsv($student->bus?->bus_name),
+                $escapeCsv($student->parent?->name),
+                $escapeCsv($student->parent?->email),
+                $escapeCsv($student->parent?->phone),
+            ]);
+        }
+
+        $filename = "students-school-{$schoolId}-".now()->format('Ymd-His').'.csv';
+
+        return response(implode("\r\n", $lines), 200, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
+        ]);
+    }
+
+    public function reports(Request $request): JsonResponse
+    {
+        $schoolId = $this->tenantSchoolId($request);
+
+        $studentsByStatus = Student::query()
+            ->where('school_id', $schoolId)
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status')
+            ->all();
+
+        $buses = Bus::query()
+            ->where('school_id', $schoolId)
+            ->withCount('students')
+            ->orderBy('bus_name')
+            ->get();
+
+        $recentTrips = Trip::query()
+            ->where('school_id', $schoolId)
+            ->with(['bus', 'driver'])
+            ->latest('id')
+            ->take(20)
+            ->get();
+
+        $tripIds = $recentTrips->pluck('id')->all();
+        $presenceSummary = empty($tripIds)
+            ? collect()
+            : Presence::query()
+                ->where('school_id', $schoolId)
+                ->whereIn('trip_id', $tripIds)
+                ->selectRaw('trip_id, status, COUNT(*) as total')
+                ->groupBy('trip_id', 'status')
+                ->get()
+                ->groupBy('trip_id');
+
+        $totalTrips = Trip::query()->where('school_id', $schoolId)->count();
+        $completedTrips = Trip::query()->where('school_id', $schoolId)->where('status', 'completed')->count();
+        $activeTripsCount = Trip::query()->where('school_id', $schoolId)->where('status', 'in_progress')->count();
+
+        $recentNotifications = Notification::query()
+            ->where('school_id', $schoolId)
+            ->latest()
+            ->take(20)
+            ->get()
+            ->map(fn (Notification $n) => [
+                'id' => (string) $n->id,
+                'title' => $n->title,
+                'message' => $n->message,
+                'type' => $n->type,
+                'studentName' => $n->payload['studentName'] ?? null,
+                'busName' => $n->payload['busName'] ?? null,
+                'createdAt' => optional($n->date_envoi ?? $n->created_at)->toIso8601String(),
+            ])
+            ->all();
+
+        return response()->json([
+            'summary' => [
+                'totalStudents' => array_sum(array_map('intval', $studentsByStatus)),
+                'totalBuses' => $buses->count(),
+                'totalDrivers' => User::query()->where('school_id', $schoolId)->where('role', 'driver')->count(),
+                'totalParents' => User::query()->where('school_id', $schoolId)->where('role', 'parent')->count(),
+                'totalTrips' => $totalTrips,
+                'completedTrips' => $completedTrips,
+                'activeTrips' => $activeTripsCount,
+                'studentStatuses' => [
+                    'waiting' => (int) ($studentsByStatus['waiting'] ?? 0),
+                    'ready' => (int) ($studentsByStatus['ready'] ?? 0),
+                    'mounted' => (int) ($studentsByStatus['mounted'] ?? 0),
+                    'in_bus' => (int) ($studentsByStatus['in_bus'] ?? 0),
+                    'absent' => (int) ($studentsByStatus['absent'] ?? 0),
+                    'dropped' => (int) ($studentsByStatus['dropped'] ?? 0),
+                ],
+            ],
+            'busUtilization' => $buses->map(fn (Bus $bus) => [
+                'id' => (string) $bus->id,
+                'name' => $bus->bus_name,
+                'routeName' => $bus->route_name,
+                'capacity' => (int) $bus->capacity,
+                'assignedStudents' => (int) $bus->students_count,
+            ])->all(),
+            'recentTrips' => $recentTrips->map(function (Trip $trip) use ($presenceSummary): array {
+                $counts = ($presenceSummary->get($trip->id) ?? collect())->pluck('total', 'status');
+                $durationMin = ($trip->started_at && $trip->completed_at)
+                    ? max(1, (int) round($trip->started_at->diffInMinutes($trip->completed_at)))
+                    : null;
+
+                return [
+                    'id' => (string) $trip->id,
+                    'busName' => $trip->bus?->bus_name ?? '-',
+                    'driverName' => $trip->driver?->name ?? '-',
+                    'type' => $trip->type,
+                    'status' => $trip->status,
+                    'tripDate' => optional($trip->trip_date)->toDateString(),
+                    'startedAt' => optional($trip->started_at)->toIso8601String(),
+                    'completedAt' => optional($trip->completed_at)->toIso8601String(),
+                    'durationMinutes' => $durationMin,
+                    'mountedCount' => (int) ($counts['mounted'] ?? 0) + (int) ($counts['in_bus'] ?? 0),
+                    'droppedCount' => (int) ($counts['dropped'] ?? 0),
+                    'absentCount' => (int) ($counts['absent'] ?? 0),
+                ];
+            })->all(),
+            'recentNotifications' => $recentNotifications,
+        ]);
+    }
+
+    private function serializeSchoolSettings(School $school): array
+    {
+        return [
+            'id' => (string) $school->id,
+            'name' => $school->name,
+            'subdomain' => $school->subdomain,
+            'logoPath' => $school->logo_path,
+            'primaryColor' => $school->primary_color,
+            'address' => $school->address,
+            'phone' => $school->phone,
+            'email' => $school->email,
+            'schoolHours' => $school->school_hours,
+            'holidays' => $school->holidays,
+            'maxBuses' => (int) $school->max_buses,
+            'subscriptionStatus' => $school->subscription_status ?? 'inactive',
+        ];
     }
 }

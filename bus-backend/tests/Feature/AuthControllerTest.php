@@ -241,4 +241,95 @@ class AuthControllerTest extends TestCase
         ]);
         $this->assertDatabaseCount('firebase_sync_failures', 1);
     }
+
+    public function test_school_admin_can_generate_one_time_invite_link_and_user_can_activate_account(): void
+    {
+        $school = \App\Models\School::create([
+            'name' => 'Invite School',
+            'subdomain' => 'invite-school',
+            'max_buses' => 10,
+            'is_active' => true,
+            'subscription_status' => 'active',
+        ]);
+
+        $admin = User::factory()->create([
+            'school_id' => $school->id,
+            'role' => 'admin',
+            'status' => 'active',
+        ]);
+
+        $parent = User::factory()->create([
+            'school_id' => $school->id,
+            'role' => 'parent',
+            'status' => 'active',
+            'email' => 'invited-parent@example.com',
+            'password' => 'initial-random-secret',
+        ]);
+
+        $inviteResponse = $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/admin/users/{$parent->id}/invite-link")
+            ->assertOk()
+            ->assertJsonStructure(['email', 'token', 'expires_in_hours']);
+
+        $token = $inviteResponse->json('token');
+
+        // Token is stored hashed, not plaintext
+        $this->assertDatabaseHas('password_reset_tokens', [
+            'email' => 'invited-parent@example.com',
+            'token' => hash('sha256', $token),
+        ]);
+
+        // User activates account with new password
+        $this->postJson('/api/activate-account', [
+            'email' => 'invited-parent@example.com',
+            'token' => $token,
+            'password' => 'new-secure-password',
+            'password_confirmation' => 'new-secure-password',
+        ])->assertOk();
+
+        // One-time token is deleted after use and cannot be reused
+        $this->postJson('/api/activate-account', [
+            'email' => 'invited-parent@example.com',
+            'token' => $token,
+            'password' => 'another-password',
+            'password_confirmation' => 'another-password',
+        ])->assertUnprocessable();
+
+        // User can sign in with the new password
+        $this->postJson('/api/login', [
+            'email' => 'invited-parent@example.com',
+            'password' => 'new-secure-password',
+            'role' => 'parent',
+        ])->assertOk()->assertJsonStructure(['access_token']);
+    }
+
+    public function test_school_admin_cannot_generate_invite_link_for_admin_or_other_school(): void
+    {
+        $schoolA = \App\Models\School::create([
+            'name' => 'School A',
+            'subdomain' => 'invite-a',
+            'max_buses' => 10,
+            'is_active' => true,
+            'subscription_status' => 'active',
+        ]);
+        $schoolB = \App\Models\School::create([
+            'name' => 'School B',
+            'subdomain' => 'invite-b',
+            'max_buses' => 10,
+            'is_active' => true,
+            'subscription_status' => 'active',
+        ]);
+
+        $adminA = User::factory()->create(['school_id' => $schoolA->id, 'role' => 'admin', 'status' => 'active']);
+        $otherAdmin = User::factory()->create(['school_id' => $schoolA->id, 'role' => 'admin', 'status' => 'active']);
+        $parentB = User::factory()->create(['school_id' => $schoolB->id, 'role' => 'parent', 'status' => 'active']);
+
+        $this->actingAs($adminA, 'sanctum')
+            ->postJson("/api/admin/users/{$otherAdmin->id}/invite-link")
+            ->assertForbidden();
+
+        $this->actingAs($adminA, 'sanctum')
+            ->postJson("/api/admin/users/{$parentB->id}/invite-link")
+            ->assertNotFound();
+    }
 }

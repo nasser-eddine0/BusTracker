@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Route;
 Route::middleware('throttle.role:5,1')->group(function () {
     Route::post('/register', [AuthController::class, 'register']);
     Route::post('/login', [AuthController::class, 'login']);
+    Route::post('/activate-account', [AuthController::class, 'activateAccount']);
 });
 Route::post('/stripe/webhook', [StripeWebhookController::class, 'handle']);
 
@@ -45,6 +46,7 @@ Route::middleware(['auth:sanctum', 'school.owner'])->group(function () {
         Route::patch('/schools/{school}/toggle-status', [SchoolController::class, 'toggleStatus']);
         Route::post('/schools/{school}/admins', [SchoolController::class, 'storeAdmin']);
         Route::put('/admins/{user}', [SchoolController::class, 'updateAdmin']);
+        Route::post('/admins/{user}/invite-link', [SchoolController::class, 'generateAdminInviteLink']);
         Route::delete('/admins/{user}', [SchoolController::class, 'destroyAdmin']);
     });
 
@@ -53,6 +55,7 @@ Route::middleware(['auth:sanctum', 'school.owner'])->group(function () {
         Route::post('/users', [AdminController::class, 'storeUser']);
         Route::put('/users/{user}', [AdminController::class, 'updateUser']);
         Route::post('/users/{user}/disable', [AdminController::class, 'disableUser']);
+        Route::post('/users/{user}/invite-link', [AdminController::class, 'generateInviteLink']);
         Route::delete('/users/{user}', [AdminController::class, 'destroyUser']);
 
         Route::post('/students', [AdminController::class, 'storeStudent']);
@@ -62,6 +65,11 @@ Route::middleware(['auth:sanctum', 'school.owner'])->group(function () {
         Route::post('/students/import-preview', [AdminController::class, 'importPreviewRows']);
         Route::post('/students/parse-import-headers', [AdminController::class, 'parseImportHeaders']);
         Route::post('/students/finalize-import', [AdminController::class, 'finalizeImport']);
+        Route::get('/students/export', [AdminController::class, 'exportStudents']);
+
+        Route::get('/school-settings', [AdminController::class, 'schoolSettings']);
+        Route::put('/school-settings', [AdminController::class, 'updateSchoolSettings']);
+        Route::get('/reports', [AdminController::class, 'reports']);
 
         Route::post('/users/bulk-delete', [AdminController::class, 'bulkDestroyUsers']);
 

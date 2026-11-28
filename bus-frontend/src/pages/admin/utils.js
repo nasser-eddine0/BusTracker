@@ -1,5 +1,5 @@
 export function buildAdminNavigation(t, icons) {
-  const { HiHome, HiUsers, HiDatabase, HiTruck, HiUserGroup, HiClipboardDocumentList, HiSparkles, HiCreditCard } = icons;
+  const { HiHome, HiUsers, HiDatabase, HiTruck, HiUserGroup, HiClipboardDocumentList, HiSparkles, HiCreditCard, HiCog6Tooth } = icons;
 
   return [{
     label: t("administration"),
@@ -11,6 +11,7 @@ export function buildAdminNavigation(t, icons) {
       { to: "/admin/assignments", label: t("students"), helper: t("chooseBus"), icon: HiUserGroup },
       { to: "/admin/reports", label: t("reports"), helper: t("attendance"), icon: HiClipboardDocumentList },
       { to: "/admin/billing", label: "Billing", helper: "Subscription", icon: HiCreditCard || HiSparkles },
+      { to: "/admin/settings", label: t("settings"), helper: "School", icon: HiCog6Tooth || HiSparkles },
     ],
   }];
 }
