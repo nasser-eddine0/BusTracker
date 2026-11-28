@@ -19,7 +19,7 @@ export default function FloatingChatbot() {
   const [messages, setMessages] = useState([
     {
       role: "assistant",
-      content: "Bonjour. Je suis votre assistant BusTracker. Comment puis-je vous aider aujourd'hui ?",
+      content: "Bonjour. Je suis votre assistant Transpory. Comment puis-je vous aider aujourd'hui ?",
     },
   ]);
   
@@ -85,7 +85,7 @@ export default function FloatingChatbot() {
     setMessages([
       {
         role: "assistant",
-        content: "Bonjour. Je suis votre assistant BusTracker. Comment puis-je vous aider aujourd'hui ?",
+        content: "Bonjour. Je suis votre assistant Transpory. Comment puis-je vous aider aujourd'hui ?",
       },
     ]);
     setDraft("");
@@ -133,7 +133,7 @@ export default function FloatingChatbot() {
                     <FiMessageSquare className="text-lg text-[#ffd15c]" />
                   </div>
                   <div>
-                    <h3 className="font-bold text-sm leading-none">Assistant BusTracker</h3>
+                    <h3 className="font-bold text-sm leading-none">Assistant Transpory</h3>
                     <span className="inline-flex items-center gap-1.5 text-[10px] text-emerald-400 font-semibold mt-1">
                       <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
                       xAI Grok active

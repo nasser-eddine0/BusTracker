@@ -2,8 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Exceptions\FirebaseRequestException;
 use App\Http\Middleware\ThrottleByRole;
+use App\Jobs\RetryFirebaseProjection;
 use App\Models\Bus;
+use App\Models\FirebaseSyncFailure;
 use App\Models\School;
 use App\Models\Student;
 use App\Models\Trip;
@@ -11,6 +14,7 @@ use App\Models\User;
 use App\Services\FirebaseService;
 use App\Services\NotificationBroadcaster;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
 class TripControllerTest extends TestCase
@@ -447,5 +451,157 @@ class TripControllerTest extends TestCase
             'id' => $student->id,
             'status' => 'ready',
         ]);
+    }
+
+    public function test_trip_start_records_and_retries_firebase_failure_without_failing_request()
+    {
+        Queue::fake();
+        [$driver, $bus] = $this->createDriverData();
+
+        $this->mock(FirebaseService::class, function ($mock) {
+            $mock->shouldReceive('projectTripStarted')
+                ->once()
+                ->andThrow(new FirebaseRequestException('Firebase timeout'));
+        });
+
+        $response = $this->actingAs($driver, 'sanctum')->postJson('/api/driver/trip/start', [
+            'busId' => $bus->id,
+            'type' => 'aller',
+        ]);
+
+        $response->assertCreated();
+        $tripId = (int) $response->json('tripId');
+
+        $failure = FirebaseSyncFailure::where('operation', 'trip_started')->first();
+        $this->assertNotNull($failure);
+        $this->assertSame('failed', $failure->status);
+        $this->assertSame($bus->school_id, $failure->school_id);
+        $this->assertSame($tripId, $failure->context['trip_id']);
+
+        Queue::assertPushed(RetryFirebaseProjection::class, fn ($job) => $job->failureId === $failure->id);
+
+        // Simulate recovery when Firebase comes back online
+        $recoveredFirebase = $this->mock(FirebaseService::class, function ($mock) {
+            $mock->shouldReceive('projectTripStarted')->once()->andReturnNull();
+        });
+        (new RetryFirebaseProjection($failure->id))->handle($recoveredFirebase);
+
+        $this->assertSame('synced', $failure->fresh()->status);
+    }
+
+    public function test_trip_finalize_records_and_retries_firebase_failure()
+    {
+        Queue::fake();
+        [$driver, $bus, $student] = $this->createDriverData();
+
+        $trip = Trip::create([
+            'school_id' => $bus->school_id,
+            'bus_id' => $bus->id,
+            'driver_id' => $driver->id,
+            'type' => 'aller',
+            'status' => 'in_progress',
+            'trip_date' => now(),
+            'started_at' => now(),
+        ]);
+
+        $this->mock(FirebaseService::class, function ($mock) {
+            $mock->shouldReceive('completeTrip')
+                ->once()
+                ->andThrow(new \RuntimeException('Unexpected transport failure'));
+        });
+
+        $this->actingAs($driver, 'sanctum')->postJson("/api/trips/{$trip->id}/finalize", [
+            'attendance' => [
+                ['student_id' => $student->id, 'status' => 'dropped'],
+            ],
+        ])->assertOk();
+
+        $failure = FirebaseSyncFailure::where('operation', 'trip_finalized')->first();
+        $this->assertNotNull($failure);
+        $this->assertSame('failed', $failure->status);
+        $this->assertSame($trip->id, $failure->context['trip_id']);
+        $this->assertSame($bus->id, $failure->context['bus_id']);
+
+        Queue::assertPushed(RetryFirebaseProjection::class, fn ($job) => $job->failureId === $failure->id);
+
+        $recoveredFirebase = $this->mock(FirebaseService::class, function ($mock) use ($bus, $trip) {
+            $mock->shouldReceive('completeTrip')
+                ->once()
+                ->with($bus->id, $trip->id, $bus->school_id)
+                ->andReturnNull();
+        });
+        (new RetryFirebaseProjection($failure->id))->handle($recoveredFirebase);
+
+        $this->assertSame('synced', $failure->fresh()->status);
+    }
+
+    public function test_trip_location_and_attendance_failures_persist_complete_retry_context()
+    {
+        Queue::fake();
+        [$driver, $bus, $student] = $this->createDriverData();
+        $parent = $student->parent()->first();
+
+        $trip = Trip::create([
+            'school_id' => $bus->school_id,
+            'bus_id' => $bus->id,
+            'driver_id' => $driver->id,
+            'type' => 'aller',
+            'status' => 'in_progress',
+            'trip_date' => now(),
+            'started_at' => now(),
+        ]);
+
+        $this->mock(FirebaseService::class, function ($mock) {
+            $mock->shouldReceive('updateTripLocation')
+                ->once()
+                ->andThrow(new \RuntimeException('Network down'));
+            $mock->shouldReceive('updateStudentStatus')
+                ->once()
+                ->andThrow(new FirebaseRequestException('Rate limited'));
+            $mock->shouldReceive('updateTripAttendance')
+                ->once()
+                ->andThrow(new FirebaseRequestException('Rate limited'));
+        });
+
+        $this->actingAs($driver, 'sanctum')->postJson('/api/driver/trip/ping-location', [
+            'tripId' => $trip->id,
+            'latitude' => 33.5731,
+            'longitude' => -7.5898,
+        ])->assertOk();
+
+        $this->actingAs($driver, 'sanctum')->postJson("/api/driver/students/{$student->id}/status", [
+            'busId' => $bus->id,
+            'status' => 'mounted',
+        ])->assertOk();
+
+        $this->actingAs($parent, 'sanctum')->postJson('/api/parent/ready', [
+            'studentId' => $student->id,
+        ])->assertOk();
+
+        $locationFailure = FirebaseSyncFailure::where('operation', 'trip_location_updated')->first();
+        $this->assertNotNull($locationFailure);
+        $this->assertEquals(33.5731, $locationFailure->context['latitude']);
+        $this->assertEquals(-7.5898, $locationFailure->context['longitude']);
+
+        $statusFailure = FirebaseSyncFailure::where('operation', 'student_status_updated')->first();
+        $this->assertNotNull($statusFailure);
+        $this->assertSame('mounted', $statusFailure->context['status']);
+
+        $readyFailure = FirebaseSyncFailure::where('operation', 'parent_ready_declared')->first();
+        $this->assertNotNull($readyFailure);
+        $this->assertSame('ready', $readyFailure->context['status']);
+
+        // Replay location & ready failures with healthy Firebase
+        $recoveredFirebase = $this->mock(FirebaseService::class, function ($mock) {
+            $mock->shouldReceive('updateTripLocation')->once()->andReturnNull();
+            $mock->shouldReceive('updateTripAttendance')->twice()->andReturnNull();
+        });
+        (new RetryFirebaseProjection($locationFailure->id))->handle($recoveredFirebase);
+        (new RetryFirebaseProjection($statusFailure->id))->handle($recoveredFirebase);
+        (new RetryFirebaseProjection($readyFailure->id))->handle($recoveredFirebase);
+
+        $this->assertSame('synced', $locationFailure->fresh()->status);
+        $this->assertSame('synced', $statusFailure->fresh()->status);
+        $this->assertSame('synced', $readyFailure->fresh()->status);
     }
 }

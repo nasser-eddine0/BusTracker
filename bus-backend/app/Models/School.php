@@ -23,6 +23,7 @@ class School extends Model
         'stripe_price_id',
         'trial_ends_at',
         'subscription_ends_at',
+        'stripe_last_event_at',
     ];
 
     protected function casts(): array
@@ -32,6 +33,7 @@ class School extends Model
             'is_active' => 'boolean',
             'trial_ends_at' => 'datetime',
             'subscription_ends_at' => 'datetime',
+            'stripe_last_event_at' => 'integer',
         ];
     }
 

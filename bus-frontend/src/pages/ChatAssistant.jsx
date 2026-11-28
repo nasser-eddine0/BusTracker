@@ -19,7 +19,7 @@ function ChatAssistant({ embedded = false }) {
     {
       role: "assistant",
       content:
-        "Bonjour. Je peux vous aider sur BusTracker, les trajets scolaires, la communication parentale et les opérations du jour.",
+        "Bonjour. Je peux vous aider sur Transpory, les trajets scolaires, la communication parentale et les opérations du jour.",
     },
   ]);
   const formRef = useRef(null);
@@ -74,7 +74,7 @@ function ChatAssistant({ embedded = false }) {
       {
         role: "assistant",
         content:
-          "Bonjour. Je peux vous aider sur BusTracker, les trajets scolaires, la communication parentale et les opérations du jour.",
+          "Bonjour. Je peux vous aider sur Transpory, les trajets scolaires, la communication parentale et les opérations du jour.",
       },
     ]);
     setDraft("");
@@ -100,7 +100,7 @@ function ChatAssistant({ embedded = false }) {
                 </span>
                 <div className="space-y-3">
                   <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
-                    Chat BusTracker
+                    Chat Transpory
                   </h1>
                   <p className="max-w-md text-sm leading-7 text-slate-200 sm:text-base">
                     Posez vos questions opérationnelles sans exposer la clé API dans le navigateur. Les requêtes passent uniquement par Laravel.

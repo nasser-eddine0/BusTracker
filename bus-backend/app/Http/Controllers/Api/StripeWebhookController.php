@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\School;
+use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\FirebaseMembershipSynchronizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -65,12 +67,14 @@ class StripeWebhookController extends Controller
             }
         }
 
+        $eventCreated = (int) ($event->created ?? 0);
+
         try {
             match ($eventType) {
                 'customer.subscription.created',
-                'customer.subscription.updated' => $this->syncSubscription($event->data->object),
-                'customer.subscription.deleted' => $this->cancelSubscription($event->data->object),
-                'invoice.payment_failed' => $this->markPaymentFailed($event->data->object),
+                'customer.subscription.updated' => $this->syncSubscription($event->data->object, $eventCreated),
+                'customer.subscription.deleted' => $this->cancelSubscription($event->data->object, $eventCreated),
+                'invoice.payment_failed' => $this->markPaymentFailed($event->data->object, $eventCreated),
                 default => null,
             };
 
@@ -95,10 +99,10 @@ class StripeWebhookController extends Controller
         return response()->json(['received' => true]);
     }
 
-    private function syncSubscription(object $subscription): void
+    private function syncSubscription(object $subscription, int $eventCreated = 0): void
     {
         $school = $this->resolveSchool($subscription);
-        if (!$school) {
+        if (!$school || $this->isStaleEvent($school, $eventCreated)) {
             return;
         }
 
@@ -109,6 +113,7 @@ class StripeWebhookController extends Controller
         $trialEnd = $subscription->trial_end ?? null;
         $cancelAtPeriodEnd = (bool) ($subscription->cancel_at_period_end ?? false);
         $oldValues = $this->subscriptionSnapshot($school);
+        $wasEligible = $this->isSchoolEligible($school);
 
         $school->update([
             'stripe_customer_id' => $subscription->customer ?? $school->stripe_customer_id,
@@ -118,7 +123,11 @@ class StripeWebhookController extends Controller
             'max_buses' => $maxBuses,
             'trial_ends_at' => $trialEnd ? Carbon::createFromTimestamp($trialEnd) : null,
             'subscription_ends_at' => $cancelAtPeriodEnd && $periodEnd ? Carbon::createFromTimestamp($periodEnd) : null,
+            'stripe_last_event_at' => $eventCreated > 0 ? $eventCreated : $school->stripe_last_event_at,
         ]);
+
+        $freshSchool = $school->fresh();
+        $this->syncMembershipsIfEligibilityChanged($freshSchool, $wasEligible);
 
         $this->auditLogger->log([
             'action' => 'subscription_updated',
@@ -126,25 +135,30 @@ class StripeWebhookController extends Controller
             'auditable' => $school,
             'school_id' => $school->id,
             'old_values' => $oldValues,
-            'new_values' => $this->subscriptionSnapshot($school->fresh()),
+            'new_values' => $this->subscriptionSnapshot($freshSchool),
         ]);
     }
 
-    private function cancelSubscription(object $subscription): void
+    private function cancelSubscription(object $subscription, int $eventCreated = 0): void
     {
         $school = $this->resolveSchool($subscription);
-        if (!$school) {
+        if (!$school || $this->isStaleEvent($school, $eventCreated)) {
             return;
         }
 
         $periodEnd = $subscription->current_period_end ?? null;
         $oldValues = $this->subscriptionSnapshot($school);
+        $wasEligible = $this->isSchoolEligible($school);
 
         $school->update([
             'stripe_subscription_id' => $subscription->id,
             'subscription_status' => 'canceled',
             'subscription_ends_at' => $periodEnd ? Carbon::createFromTimestamp($periodEnd) : now(),
+            'stripe_last_event_at' => $eventCreated > 0 ? $eventCreated : $school->stripe_last_event_at,
         ]);
+
+        $freshSchool = $school->fresh();
+        $this->syncMembershipsIfEligibilityChanged($freshSchool, $wasEligible);
 
         $this->auditLogger->log([
             'action' => 'subscription_canceled',
@@ -153,22 +167,27 @@ class StripeWebhookController extends Controller
             'auditable' => $school,
             'school_id' => $school->id,
             'old_values' => $oldValues,
-            'new_values' => $this->subscriptionSnapshot($school->fresh()),
+            'new_values' => $this->subscriptionSnapshot($freshSchool),
         ]);
     }
 
-    private function markPaymentFailed(object $invoice): void
+    private function markPaymentFailed(object $invoice, int $eventCreated = 0): void
     {
         $school = $this->resolveSchoolFromInvoice($invoice);
-        if (!$school) {
+        if (!$school || $this->isStaleEvent($school, $eventCreated)) {
             return;
         }
 
         $oldValues = $this->subscriptionSnapshot($school);
+        $wasEligible = $this->isSchoolEligible($school);
 
         $school->update([
             'subscription_status' => 'past_due',
+            'stripe_last_event_at' => $eventCreated > 0 ? $eventCreated : $school->stripe_last_event_at,
         ]);
+
+        $freshSchool = $school->fresh();
+        $this->syncMembershipsIfEligibilityChanged($freshSchool, $wasEligible);
 
         $this->auditLogger->log([
             'action' => 'subscription_payment_failed',
@@ -177,7 +196,7 @@ class StripeWebhookController extends Controller
             'auditable' => $school,
             'school_id' => $school->id,
             'old_values' => $oldValues,
-            'new_values' => $this->subscriptionSnapshot($school->fresh()),
+            'new_values' => $this->subscriptionSnapshot($freshSchool),
         ]);
     }
 
@@ -233,5 +252,42 @@ class StripeWebhookController extends Controller
             'trial_ends_at' => optional($school->trial_ends_at)->toIso8601String(),
             'subscription_ends_at' => optional($school->subscription_ends_at)->toIso8601String(),
         ];
+    }
+
+    private function isStaleEvent(School $school, int $eventCreated): bool
+    {
+        return $eventCreated > 0
+            && $school->stripe_last_event_at !== null
+            && $eventCreated < (int) $school->stripe_last_event_at;
+    }
+
+    private function isSchoolEligible(School $school): bool
+    {
+        return $school->is_active === true && $school->isSubscribed();
+    }
+
+    private function syncMembershipsIfEligibilityChanged(?School $school, bool $wasEligible): void
+    {
+        if (! $school) {
+            return;
+        }
+
+        $isEligible = $this->isSchoolEligible($school);
+        if ($wasEligible === $isEligible) {
+            return;
+        }
+
+        $synchronizer = app(FirebaseMembershipSynchronizer::class);
+
+        User::withoutGlobalScope('school')
+            ->where('school_id', $school->id)
+            ->whereIn('role', ['admin', 'driver', 'parent'])
+            ->get()
+            ->each(fn (User $user) => $synchronizer->enqueueForSchool(
+                $user,
+                (int) $school->id,
+                $isEligible && $user->status === 'active',
+                $user->role,
+            ));
     }
 }

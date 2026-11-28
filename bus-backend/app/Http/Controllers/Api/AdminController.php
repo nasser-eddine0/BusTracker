@@ -7,6 +7,7 @@ use App\Imports\HeadersOnlyImport;
 use App\Imports\StudentsImport;
 use App\Models\Bus;
 use App\Models\Notification;
+use App\Models\School;
 use App\Models\Student;
 use App\Models\Trip;
 use App\Models\User;
@@ -123,6 +124,10 @@ class AdminController extends Controller
     {
         $schoolId = $this->tenantSchoolId($request);
 
+        if ($user->role === 'admin' || $user->role === 'super_admin') {
+            return response()->json(['message' => 'School administrators cannot modify administrator accounts.'], 403);
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
@@ -180,6 +185,10 @@ class AdminController extends Controller
     {
         $schoolId = $this->tenantSchoolId($request);
 
+        if ($user->role === 'admin' || $user->role === 'super_admin') {
+            return response()->json(['message' => 'School administrators cannot disable administrator accounts.'], 403);
+        }
+
         DB::transaction(function () use ($user, $schoolId) {
             $user->update(['status' => 'disabled']);
 
@@ -196,6 +205,10 @@ class AdminController extends Controller
     public function destroyUser(Request $request, User $user): JsonResponse
     {
         $schoolId = $this->tenantSchoolId($request);
+
+        if ($user->role === 'admin' || $user->role === 'super_admin') {
+            return response()->json(['message' => 'School administrators cannot delete administrator accounts.'], 403);
+        }
 
         DB::transaction(function () use ($user, $schoolId) {
             if ($user->role === 'driver') {
@@ -323,37 +336,68 @@ class AdminController extends Controller
             'rows.*.regCode' => ['nullable', 'string', 'max:100'],
         ]);
 
-        DB::transaction(function () use ($validated, $schoolId) {
+        $parentIds = DB::transaction(function () use ($validated, $schoolId): array {
+            $affectedParentIds = [];
+
             foreach ($validated['rows'] as $row) {
-                $parent = User::firstOrCreate(
-                    [
+                $requestedEmail = strtolower(trim($row['parentEmail']));
+                $existingUser = User::withoutGlobalScope('school')
+                    ->withTrashed()
+                    ->where('email', $requestedEmail)
+                    ->first();
+
+                if ($existingUser && (int) $existingUser->school_id === $schoolId && ! $existingUser->trashed()) {
+                    $parent = $existingUser;
+                } else {
+                    $email = $existingUser ? $this->uniquePreviewFallbackEmail($schoolId) : $requestedEmail;
+                    $parent = User::create([
                         'school_id' => $schoolId,
-                        'email' => strtolower($row['parentEmail']),
-                    ],
-                    [
+                        'email' => $email,
                         'name' => $row['parentName'],
                         'phone' => $row['parentPhone'] ?? null,
                         'role' => 'parent',
                         'status' => 'active',
                         'password' => Str::password(12),
-                    ]
-                );
+                    ]);
+                }
+
+                $affectedParentIds[] = (int) $parent->id;
+
+                $regCode = $row['regCode'] ?? null;
+                if (! $regCode || Student::withoutGlobalScope('school')->where('reg_code', $regCode)->exists()) {
+                    do {
+                        $regCode = strtoupper(Str::random(8));
+                    } while (Student::withoutGlobalScope('school')->where('reg_code', $regCode)->exists());
+                }
 
                 Student::create([
                     'school_id' => $schoolId,
                     'full_name' => $row['name'],
                     'grade' => $row['grade'] ?? null,
                     'address' => $row['address'],
-                    'reg_code' => $row['regCode'] ?? strtoupper(Str::random(8)),
+                    'reg_code' => $regCode,
                     'parent_id' => $parent->id,
                     'bus_id' => null,
                     'location_conformee' => false,
                     'status' => 'waiting',
                 ]);
             }
+
+            return $affectedParentIds;
         });
 
+        $this->syncParentMemberships($schoolId, $parentIds);
+
         return response()->json(['message' => 'Preview import saved.']);
+    }
+
+    private function uniquePreviewFallbackEmail(int $schoolId): string
+    {
+        do {
+            $candidate = 'preview-'.Str::lower(Str::random(8)).".school-{$schoolId}@parent.generated";
+        } while (User::withoutGlobalScope('school')->withTrashed()->where('email', $candidate)->exists());
+
+        return $candidate;
     }
 
     public function parseImportHeaders(Request $request): JsonResponse
@@ -406,12 +450,16 @@ class AdminController extends Controller
             return response()->json(['message' => 'Temporary file not found. Please re-upload.'], 422);
         }
 
+        $import = new StudentsImport($validated['mapping'], $schoolId);
+
         // Run the import with the user-defined mapping and school_id
         Excel::import(
-            new StudentsImport($validated['mapping'], $schoolId),
+            $import,
             $path,
             'local'
         );
+
+        $this->syncParentMemberships($schoolId, $import->getAffectedParentIds());
 
         // Clean up the temporary file
         Storage::disk('local')->delete($path);
@@ -433,17 +481,34 @@ class AdminController extends Controller
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
         ]);
 
-        $bus = Bus::create([
-            'school_id' => $schoolId,
-            'bus_name' => $validated['name'],
-            'route_name' => $validated['routeName'],
-            'plate_number' => $validated['plateNumber'],
-            'capacity' => $validated['capacity'] ?? 24,
-            'school_name' => $validated['schoolName'] ?? 'BusTracker',
-            'latitude_actuelle' => $validated['latitude'] ?? null,
-            'longitude_actuelle' => $validated['longitude'] ?? null,
-            'trip_status' => 'idle',
-        ]);
+        $bus = DB::transaction(function () use ($schoolId, $validated): ?Bus {
+            $school = School::query()->lockForUpdate()->find($schoolId);
+
+            if ($school && (int) $school->max_buses > 0) {
+                $currentCount = Bus::query()->where('school_id', $schoolId)->count();
+                if ($currentCount >= (int) $school->max_buses) {
+                    return null;
+                }
+            }
+
+            return Bus::create([
+                'school_id' => $schoolId,
+                'bus_name' => $validated['name'],
+                'route_name' => $validated['routeName'],
+                'plate_number' => $validated['plateNumber'],
+                'capacity' => $validated['capacity'] ?? 24,
+                'school_name' => $validated['schoolName'] ?? 'BusTracker',
+                'latitude_actuelle' => $validated['latitude'] ?? null,
+                'longitude_actuelle' => $validated['longitude'] ?? null,
+                'trip_status' => 'idle',
+            ]);
+        });
+
+        if (! $bus) {
+            return response()->json([
+                'message' => 'Bus quota reached for your current subscription plan. Please upgrade to add more buses.',
+            ], 422);
+        }
 
         return response()->json([
             'message' => 'Bus created.',
@@ -580,6 +645,16 @@ class AdminController extends Controller
             'userIds' => ['required', 'array'],
             'userIds.*' => ['integer', $this->tenantExists('users', $schoolId)],
         ]);
+
+        $hasAdmin = User::query()
+            ->where('school_id', $schoolId)
+            ->whereIn('id', $validated['userIds'])
+            ->whereIn('role', ['admin', 'super_admin'])
+            ->exists();
+
+        if ($hasAdmin) {
+            return response()->json(['message' => 'School administrators cannot delete administrator accounts.'], 403);
+        }
 
         $usersToDeactivate = collect();
 

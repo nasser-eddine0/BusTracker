@@ -64,7 +64,7 @@ function SignIn() {
         <div className="hidden bg-[#d9f2ff] lg:block">
           <img
             src="/login-image-left.png"
-            alt="BusTracker illustration"
+            alt="Transpory illustration"
             className="h-full w-full object-cover object-left"
           />
         </div>
@@ -75,8 +75,8 @@ function SignIn() {
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-[12px] border border-line bg-white lg:hidden">
-                    <img src="/logo.png" alt="BusTracker logo" className="h-6 w-6 object-contain" />
+                  <div className="flex h-10 items-center justify-center rounded-[12px] border border-line bg-white px-2.5 lg:hidden">
+                    <img src="/logo.png" alt="Transpory logo" className="h-6 w-auto object-contain" />
                   </div>
                   <p className="text-sm font-bold uppercase tracking-[0.2em] text-muted">
                     {t("welcome")}

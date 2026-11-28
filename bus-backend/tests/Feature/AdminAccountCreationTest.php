@@ -46,6 +46,65 @@ class AdminAccountCreationTest extends TestCase
         ]);
     }
 
+    public function test_school_admin_cannot_modify_disable_or_delete_admin_accounts(): void
+    {
+        $school = School::create([
+            'name' => 'Tenant School',
+            'subdomain' => 'tenant-school-mod',
+            'max_buses' => 5,
+            'is_active' => true,
+            'subscription_status' => 'active',
+        ]);
+
+        $admin = User::create([
+            'school_id' => $school->id,
+            'name' => 'Tenant Admin',
+            'email' => 'tenant-admin-mod@example.com',
+            'password' => 'password123',
+            'role' => 'admin',
+            'status' => 'active',
+        ]);
+
+        $secondAdmin = User::create([
+            'school_id' => $school->id,
+            'name' => 'Second Admin',
+            'email' => 'second-admin@example.com',
+            'password' => 'password123',
+            'role' => 'admin',
+            'status' => 'active',
+        ]);
+
+        // Attempt to update admin via school admin user endpoint
+        $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/admin/users/{$secondAdmin->id}", [
+                'name' => 'Hacked Admin',
+                'email' => 'hacked@example.com',
+                'status' => 'disabled',
+            ])
+            ->assertForbidden();
+
+        // Attempt to disable admin
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/admin/users/{$secondAdmin->id}/disable")
+            ->assertForbidden();
+
+        // Attempt to delete admin
+        $this->actingAs($admin, 'sanctum')
+            ->deleteJson("/api/admin/users/{$secondAdmin->id}")
+            ->assertForbidden();
+
+        // Attempt to bulk delete admin
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/admin/users/bulk-delete', [
+                'userIds' => [$secondAdmin->id],
+            ])
+            ->assertForbidden();
+
+        // Verify account remained untouched
+        $this->assertSame('active', $secondAdmin->fresh()->status);
+        $this->assertNull($secondAdmin->fresh()->deleted_at);
+    }
+
     public function test_super_admin_can_create_admin_account_for_school(): void
     {
         $school = School::create([

@@ -1,18 +1,21 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Toaster } from "react-hot-toast";
 import { LanguageProvider } from "./i18n";
-import Driver from "./pages/Driver";
-import Parent from "./pages/Parent";
-import Admin from "./pages/Admin";
-import SuperAdminDashboard from "./pages/SuperAdminDashboard";
-import SignIn from "./pages/SignIn";
-import RoleSelect from "./pages/RoleSelect";
-import ChatAssistant from "./pages/ChatAssistant";
-import NotFound from "./pages/NotFound";
+import Welcome from "./pages/Welcome";
 import ErrorBoundary from "./components/ErrorBoundary";
 import ProtectedRoute from "./components/ProtectedRoute";
 import FloatingChatbot from "./components/FloatingChatbot";
+
+const Driver = lazy(() => import("./pages/Driver"));
+const Parent = lazy(() => import("./pages/Parent"));
+const Admin = lazy(() => import("./pages/Admin"));
+const SuperAdminDashboard = lazy(() => import("./pages/SuperAdminDashboard"));
+const SignIn = lazy(() => import("./pages/SignIn"));
+const RoleSelect = lazy(() => import("./pages/RoleSelect"));
+const ChatAssistant = lazy(() => import("./pages/ChatAssistant"));
+const NotFound = lazy(() => import("./pages/NotFound"));
 
 const pageVariants = {
   initial: { opacity: 0, y: 16, scale: 0.99 },
@@ -32,6 +35,14 @@ const pageVariants = {
 
 const MotionDiv = motion.div;
 
+function PageFallback() {
+  return (
+    <div className="flex min-h-[50vh] items-center justify-center p-8" role="status" aria-label="Loading">
+      <div className="h-10 w-10 animate-spin rounded-full border-4 border-amber-400 border-t-transparent" />
+    </div>
+  );
+}
+
 function PageTransition({ children }) {
   return (
     <MotionDiv
@@ -41,7 +52,9 @@ function PageTransition({ children }) {
       animate="animate"
       exit="exit"
     >
-      {children}
+      <Suspense fallback={<PageFallback />}>
+        {children}
+      </Suspense>
     </MotionDiv>
   );
 }
@@ -59,7 +72,14 @@ function AnimatedRoutes() {
   return (
     <AnimatePresence mode="wait">
       <Routes location={location} key={routeGroupKey}>
-        <Route path="/" element={<Navigate to="/choose-role" replace />} />
+        <Route
+          path="/"
+          element={
+            <PageTransition>
+              <Welcome />
+            </PageTransition>
+          }
+        />
         <Route
           path="/choose-role"
           element={

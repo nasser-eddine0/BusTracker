@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Exceptions\FirebaseRequestException;
 use App\Models\Bus;
 use App\Models\Notification;
 use App\Models\Presence;
@@ -351,6 +350,8 @@ class TripController extends Controller
             'trip_id' => (int) $trip->id,
             'bus_id' => (int) $trip->bus_id,
             'school_id' => (int) $trip->school_id,
+            'latitude' => (float) $validated['latitude'],
+            'longitude' => (float) $validated['longitude'],
         ], fn (FirebaseService $firebase) => $firebase->updateTripLocation(
             $trip,
             (float) $validated['latitude'],
@@ -562,16 +563,5 @@ class TripController extends Controller
     private function tenantExists(string $table, int $schoolId, string $column = 'id'): \Illuminate\Validation\Rules\Exists
     {
         return Rule::exists($table, $column)->where(fn ($query) => $query->where('school_id', $schoolId));
-    }
-
-    private function projectRealtime(string $event, array $context, callable $callback): void
-    {
-        try {
-            $callback(app(FirebaseService::class));
-        } catch (FirebaseRequestException $exception) {
-            Log::warning("Firebase realtime projection failed: {$event}", $context + [
-                'error' => $exception->getMessage(),
-            ]);
-        }
     }
 }
