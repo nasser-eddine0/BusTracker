@@ -77,25 +77,44 @@ export function AuthProvider({ children }) {
     refreshProfile();
   }, [refreshProfile]);
 
-    const signIn = useCallback(async (payload) => {
-      const response = await api.post("/login", payload);
-      localStorage.setItem("token", response.data.access_token);
-      const nextUser = normalizeUser(response.data.user);
+    const completeAuthSession = useCallback(async (data) => {
+      localStorage.setItem("token", data.access_token);
+      const nextUser = normalizeUser(data.user);
       localStorage.setItem("auth_user", JSON.stringify(nextUser));
       setUser(nextUser);
       setLoading(false);
-      
+
       // Initialize Firebase authentication
       try {
         const firebaseTokenResponse = await api.get("/firebase-token");
         await signInWithCustomToken(auth, firebaseTokenResponse.data.firebaseToken);
       } catch (error) {
         console.error("Failed to initialize Firebase authentication:", error);
-        // Don't fail the login if Firebase auth fails - the app can still work with REST API
       }
-      
+
       return nextUser;
     }, []);
+
+    const signIn = useCallback(async (payload) => {
+      const response = await api.post("/login", payload);
+      if (response.data?.requires_2fa) {
+        return {
+          requiresTwoFactor: true,
+          challengeToken: response.data.challenge_token,
+        };
+      }
+
+      return completeAuthSession(response.data);
+    }, [completeAuthSession]);
+
+    const verifyTwoFactor = useCallback(async (challengeToken, code) => {
+      const response = await api.post("/login/verify-2fa", {
+        challenge_token: challengeToken,
+        code,
+      });
+
+      return completeAuthSession(response.data);
+    }, [completeAuthSession]);
 
   const signUp = useCallback(async (payload) => {
     const response = await api.post("/register", payload);
@@ -136,11 +155,12 @@ export function AuthProvider({ children }) {
       busId: user?.busId || null,
       studentId: user?.studentId || null,
       signIn,
+      verifyTwoFactor,
       signUp,
       signOut,
       refreshProfile,
     };
-  }, [loading, refreshProfile, signIn, signOut, signUp, user]);
+  }, [loading, refreshProfile, signIn, signOut, signUp, user, verifyTwoFactor]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

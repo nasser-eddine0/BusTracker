@@ -14,6 +14,7 @@ const Admin = lazy(() => import("./pages/Admin"));
 const SuperAdminDashboard = lazy(() => import("./pages/SuperAdminDashboard"));
 const SignIn = lazy(() => import("./pages/SignIn"));
 const ActivateAccount = lazy(() => import("./pages/ActivateAccount"));
+const LegalPage = lazy(() => import("./pages/LegalPage"));
 const RoleSelect = lazy(() => import("./pages/RoleSelect"));
 const ChatAssistant = lazy(() => import("./pages/ChatAssistant"));
 const NotFound = lazy(() => import("./pages/NotFound"));
@@ -103,6 +104,22 @@ function AnimatedRoutes() {
           element={
             <PageTransition>
               <ActivateAccount />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/privacy"
+          element={
+            <PageTransition>
+              <LegalPage type="privacy" />
+            </PageTransition>
+          }
+        />
+        <Route
+          path="/terms"
+          element={
+            <PageTransition>
+              <LegalPage type="terms" />
             </PageTransition>
           }
         />

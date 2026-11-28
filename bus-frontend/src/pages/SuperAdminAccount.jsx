@@ -17,13 +17,25 @@ export default function SuperAdminAccount({ security = false, onSaved }) {
   const lock = useRef(false);
   const [credentials, setCredentials] = useState({ current_password: "", password: "", password_confirmation: "" });
   const [reload, setReload] = useState(0);
+  const [twoFactorSetup, setTwoFactorSetup] = useState(null);
+  const [twoFactorCode, setTwoFactorCode] = useState("");
+  const [disablePassword, setDisablePassword] = useState("");
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
-    api.get(security ? "/super-admin/account/sessions" : "/super-admin/account", { signal: controller.signal })
-      .then(({ data }) => {
-        if (security) setSessions(data.sessions);
-        else setAccount(data.account);
+    Promise.all([
+      api.get(security ? "/super-admin/account/sessions" : "/super-admin/account", { signal: controller.signal }),
+      security ? api.get("/super-admin/account", { signal: controller.signal }) : Promise.resolve(null),
+    ])
+      .then(([primary, profileRes]) => {
+        if (security) {
+          setSessions(primary.data.sessions);
+          setTwoFactorEnabled(Boolean(profileRes?.data?.account?.two_factor_enabled));
+        } else {
+          setAccount(primary.data.account);
+          setTwoFactorEnabled(Boolean(primary.data.account?.two_factor_enabled));
+        }
         setError("");
       })
       .catch((failure) => { if (!controller.signal.aborted) setError(errorMessage(failure)); })
@@ -94,6 +106,97 @@ export default function SuperAdminAccount({ security = false, onSaved }) {
             <ActionButton type="submit" disabled={busy}>{security ? <FiLock /> : <FiSave />}{busy ? "Saving..." : security ? "Change password" : "Save account"}</ActionButton>
           </fieldset>
         </form>
+      )}
+      {security && !loading && (
+        <div className="border-t border-line pt-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-bold">Two-Factor Authentication (2FA)</h3>
+              <p className="text-xs text-muted">Protect your Super Admin account with an Authenticator app (TOTP).</p>
+            </div>
+            <span className={`rounded-full border px-3 py-1 text-xs font-bold ${twoFactorEnabled ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-amber-200 bg-amber-50 text-amber-700"}`}>
+              {twoFactorEnabled ? "Enabled" : "Disabled"}
+            </span>
+          </div>
+
+          {!twoFactorEnabled && !twoFactorSetup && (
+            <ActionButton
+              type="button"
+              disabled={busy}
+              onClick={() => mutate(() => api.post("/super-admin/account/2fa/setup"), (res) => {
+                setTwoFactorSetup(res.data);
+                setMessage("Add the secret to your Authenticator app and enter the 6-digit code below.");
+              })}
+            >
+              Enable 2FA
+            </ActionButton>
+          )}
+
+          {!twoFactorEnabled && twoFactorSetup && (
+            <div className="rounded-2xl border border-line bg-card-soft p-4 space-y-3 max-w-md">
+              <p className="text-xs text-muted">Authenticator Secret (Base32):</p>
+              <code className="block rounded-xl bg-white px-3 py-2 text-sm font-bold tracking-widest text-main border border-line">
+                {twoFactorSetup.secret}
+              </code>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={twoFactorCode}
+                  onChange={(e) => setTwoFactorCode(e.target.value)}
+                  placeholder="6-digit code"
+                  className="app-input flex-1"
+                />
+                <ActionButton
+                  type="button"
+                  disabled={busy}
+                  onClick={() => mutate(() => api.post("/super-admin/account/2fa/confirm", { code: twoFactorCode }), () => {
+                    setTwoFactorEnabled(true);
+                    setTwoFactorSetup(null);
+                    setTwoFactorCode("");
+                    setMessage("Two-factor authentication enabled.");
+                  })}
+                >
+                  Verify & Enable
+                </ActionButton>
+              </div>
+            </div>
+          )}
+
+          {twoFactorEnabled && (
+            <div className="flex flex-wrap items-center gap-2 max-w-lg">
+              <input
+                type="password"
+                value={disablePassword}
+                onChange={(e) => setDisablePassword(e.target.value)}
+                placeholder="Current password"
+                className="app-input flex-1 min-w-[160px]"
+              />
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={twoFactorCode}
+                onChange={(e) => setTwoFactorCode(e.target.value)}
+                placeholder="6-digit code"
+                className="app-input w-36"
+              />
+              <ActionButton
+                type="button"
+                disabled={busy}
+                onClick={() => mutate(() => api.post("/super-admin/account/2fa/disable", { current_password: disablePassword, code: twoFactorCode }), () => {
+                  setTwoFactorEnabled(false);
+                  setDisablePassword("");
+                  setTwoFactorCode("");
+                  setMessage("Two-factor authentication disabled.");
+                })}
+              >
+                Disable 2FA
+              </ActionButton>
+            </div>
+          )}
+        </div>
       )}
       {security && !loading && (
         <div className="overflow-x-auto border-t border-line pt-5">

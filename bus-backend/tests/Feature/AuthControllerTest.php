@@ -332,4 +332,67 @@ class AuthControllerTest extends TestCase
             ->postJson("/api/admin/users/{$parentB->id}/invite-link")
             ->assertNotFound();
     }
+
+    public function test_api_responses_include_security_headers(): void
+    {
+        $response = $this->postJson('/api/login', [
+            'email' => 'missing@example.com',
+            'password' => 'wrongpass',
+        ]);
+
+        $response->assertHeader('X-Frame-Options', 'DENY')
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    }
+
+    public function test_super_admin_can_enable_and_authenticate_with_totp_2fa(): void
+    {
+        $superAdmin = User::factory()->create([
+            'school_id' => null,
+            'role' => 'super_admin',
+            'status' => 'active',
+            'email' => 'super-2fa@example.com',
+            'password' => 'SecretPass123!',
+        ]);
+
+        $setup = $this->actingAs($superAdmin, 'sanctum')
+            ->postJson('/api/super-admin/account/2fa/setup')
+            ->assertOk()
+            ->assertJsonStructure(['secret', 'otpauth_uri']);
+
+        $secret = $setup->json('secret');
+        $totp = app(\App\Services\TotpService::class);
+        $validCode = $totp->codeForSlice($secret, (int) floor(time() / 30));
+
+        $this->actingAs($superAdmin, 'sanctum')
+            ->postJson('/api/super-admin/account/2fa/confirm', ['code' => $validCode])
+            ->assertOk()
+            ->assertJsonPath('two_factor_enabled', true);
+
+        // Secret must never be exposed in /me or /super-admin/account
+        $me = $this->actingAs($superAdmin, 'sanctum')->getJson('/api/me')->assertOk();
+        $this->assertArrayNotHasKey('two_factor_secret', $me->json('user'));
+
+        // Login now returns a 2FA challenge instead of an access token
+        $login = $this->postJson('/api/login', [
+            'email' => 'super-2fa@example.com',
+            'password' => 'SecretPass123!',
+            'role' => 'super_admin',
+        ])->assertOk()->assertJsonPath('requires_2fa', true);
+
+        $challengeToken = $login->json('challenge_token');
+        $this->assertArrayNotHasKey('access_token', $login->json());
+
+        // Wrong code is rejected
+        $this->postJson('/api/login/verify-2fa', [
+            'challenge_token' => $challengeToken,
+            'code' => '000000',
+        ])->assertUnprocessable();
+
+        // Valid code issues Sanctum token
+        $this->postJson('/api/login/verify-2fa', [
+            'challenge_token' => $challengeToken,
+            'code' => $validCode,
+        ])->assertOk()->assertJsonStructure(['access_token', 'user']);
+    }
 }

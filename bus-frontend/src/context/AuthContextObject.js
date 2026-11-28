@@ -8,6 +8,7 @@ export const AuthContext = createContext({
   busId: null,
   studentId: null,
   signIn: async () => {},
+  verifyTwoFactor: async () => {},
   signUp: async () => {},
   signOut: async () => {},
   refreshProfile: async () => {},

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import toast from "react-hot-toast";
 import { HiChartBar, HiShieldCheck, HiTruck, HiUserGroup } from "react-icons/hi";
 import { FiEye, FiEyeOff, FiLock, FiMail } from "react-icons/fi";
@@ -10,7 +10,7 @@ import { useLanguage, LangSwitcher } from "../i18n";
 function SignIn() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { signIn } = useAuth();
+  const { signIn, verifyTwoFactor } = useAuth();
   const { t } = useLanguage();
   const initialRole = searchParams.get("role") || "admin";
 
@@ -31,23 +31,49 @@ function SignIn() {
   });
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [twoFactorChallenge, setTwoFactorChallenge] = useState("");
+  const [twoFactorCode, setTwoFactorCode] = useState("");
 
   const currentRole = useMemo(() => roleOptions[form.role], [form.role, roleOptions]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (twoFactorChallenge) {
+      if (!/^\d{6}$/.test(twoFactorCode.trim())) {
+        toast.error("Please enter the 6-digit authentication code.");
+        return;
+      }
+      setSubmitting(true);
+      try {
+        const user = await verifyTwoFactor(twoFactorChallenge, twoFactorCode.trim());
+        const redirect = roleOptions[user.role]?.redirect || currentRole.redirect;
+        toast.success(t("loginSuccess"));
+        navigate(redirect, { replace: true });
+      } catch (error) {
+        toast.error(error?.response?.data?.message || t("saveError"));
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     if (!form.email.trim() || !form.password.trim()) {
       toast.error(t("fillLogin"));
       return;
     }
     setSubmitting(true);
     try {
-      const user = await signIn({
+      const result = await signIn({
         email: form.email.trim(),
         password: form.password,
         role: form.role,
       });
-      const redirect = roleOptions[user.role]?.redirect || currentRole.redirect;
+      if (result?.requiresTwoFactor) {
+        setTwoFactorChallenge(result.challengeToken);
+        toast.success("Enter your 6-digit 2FA code.");
+        return;
+      }
+      const redirect = roleOptions[result.role]?.redirect || currentRole.redirect;
       toast.success(t("loginSuccess"));
       navigate(redirect, { replace: true });
     } catch (error) {
@@ -171,11 +197,40 @@ function SignIn() {
               </a>
             </div>
 
+            {twoFactorChallenge ? (
+              <div className="space-y-3 rounded-2xl border border-line bg-card-soft p-4">
+                <label className="block text-xs font-bold uppercase tracking-[0.14em] text-muted">
+                  2FA Code (Authenticator App)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  required
+                  value={twoFactorCode}
+                  onChange={(e) => setTwoFactorCode(e.target.value)}
+                  className="app-input tracking-[0.35em] font-mono text-center text-lg"
+                  placeholder="000000"
+                />
+                <button
+                  type="button"
+                  onClick={() => { setTwoFactorChallenge(""); setTwoFactorCode(""); }}
+                  className="text-xs font-semibold text-muted hover:text-main"
+                >
+                  Back to password login
+                </button>
+              </div>
+            ) : null}
+
             {/* Actions */}
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pt-2">
               <ActionButton type="submit" size="lg" disabled={submitting} className="w-full sm:w-auto">
                 {submitting ? t("signingIn") : t("loginBtn")}
               </ActionButton>
+              <div className="flex items-center gap-4 text-xs text-muted">
+                <Link to="/privacy" className="hover:text-main hover:underline">Privacy (09-08)</Link>
+                <Link to="/terms" className="hover:text-main hover:underline">Terms</Link>
+              </div>
             </div>
           </form>
         </div>

@@ -22,7 +22,7 @@ import PanelCard from "../components/ui/PanelCard";
 import SectionHeader from "../components/ui/SectionHeader";
 import api from "../api/axios";
 import { useAuth } from "../context/AuthContextObject";
-import { useLanguage } from "../i18n/LanguageContextObject";
+import { useLanguage, LangSwitcher } from "../i18n";
 import SuperAdminAccount from "./SuperAdminAccount";
 
 const emptySchoolForm = {
@@ -48,14 +48,14 @@ const emptyAuditFilters = {
   date_to: "",
 };
 
-const navItems = [
-  { id: "dashboard", label: "Dashboard", icon: FiGrid },
-  { id: "schools", label: "Schools", icon: FiActivity },
-  { id: "billing", label: "Billing", icon: FiCreditCard },
-  { id: "audit", label: "Audit Logs", icon: FiFileText },
-  { id: "users", label: "Users", icon: FiUsers },
-  { id: "security", label: "Security", icon: FiShield },
-  { id: "settings", label: "Settings", icon: FiSettings },
+const navItemsConfig = [
+  { id: "dashboard", icon: FiGrid, fr: "Tableau de bord", ar: "لوحة التحكم" },
+  { id: "schools", icon: FiActivity, fr: "Écoles", ar: "المدارس" },
+  { id: "billing", icon: FiCreditCard, fr: "Facturation", ar: "الفوترة والاشتراكات" },
+  { id: "audit", icon: FiFileText, fr: "Journaux d'audit", ar: "سجل التدقيق" },
+  { id: "users", icon: FiUsers, fr: "Administrateurs", ar: "المدراء والحسابات" },
+  { id: "security", icon: FiShield, fr: "Sécurité & 2FA", ar: "الأمان والمصادقة الثنائية" },
+  { id: "settings", icon: FiSettings, fr: "Paramètres", ar: "الإعدادات" },
 ];
 
 function normalizeSchool(school) {
@@ -97,6 +97,11 @@ function StatCard({ label, value, helper }) {
 function SuperAdminDashboard() {
   const { signOut, user } = useAuth();
   const { lang, setLang } = useLanguage();
+  const isAr = lang === "ar";
+  const navItems = useMemo(
+    () => navItemsConfig.map((item) => ({ ...item, label: isAr ? item.ar : item.fr })),
+    [isAr]
+  );
   const auditRequest = useRef(0);
   const pendingWrites = useRef(new Set());
   const schoolRequest = useRef(0);
@@ -846,16 +851,16 @@ function SuperAdminDashboard() {
     <section className="max-w-xl space-y-6">
       <SuperAdminAccount key="settings" onSaved={(account) => setAccountName(account.name)} />
       <label className="block">
-        <span className="text-sm font-semibold text-muted">Application language</span>
+        <span className="text-sm font-semibold text-muted">{isAr ? "لغة التطبيق" : "Langue de l'application"}</span>
         <select className="app-input mt-1" value={lang} onChange={(event) => setLang(event.target.value)}>
-          <option value="fr">Francais</option>
-          <option value="ar">Arabic</option>
+          <option value="fr">Français</option>
+          <option value="ar">العربية</option>
         </select>
       </label>
     </section>
   );
 
-  const viewTitle = navItems.find((item) => item.id === activeView)?.label || "Dashboard";
+  const viewTitle = navItems.find((item) => item.id === activeView)?.label || (isAr ? "لوحة التحكم" : "Tableau de bord");
 
   return (
     <main className="min-h-screen bg-page text-main lg:grid lg:grid-cols-[280px_1fr]">
@@ -898,15 +903,18 @@ function SuperAdminDashboard() {
         <header className="border-b border-line bg-card/80 backdrop-blur-xl">
           <div className="flex flex-col gap-4 px-4 py-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
             <div>
-              <p className="text-xs font-bold uppercase tracking-[0.22em] text-muted">Platform Console</p>
+              <p className="text-xs font-bold uppercase tracking-[0.22em] text-muted">
+                {isAr ? "وحدة تحكم المنصة" : "Console Plateforme"}
+              </p>
               <h2 className="mt-1 text-3xl font-extrabold tracking-tight text-main">{viewTitle}</h2>
             </div>
             <div className="flex flex-wrap items-center gap-3">
+              <LangSwitcher />
               <span className="rounded-full border border-line bg-card-soft px-4 py-2 text-sm font-bold text-main">
                 {accountName || user?.name || "Super Admin"}
               </span>
               <button type="button" onClick={signOut} className="rounded-full border border-line bg-white px-4 py-2 text-sm font-bold text-muted hover:bg-rose-50 hover:text-rose-600">
-                Sign out
+                {isAr ? "تسجيل الخروج" : "Déconnexion"}
               </button>
             </div>
           </div>

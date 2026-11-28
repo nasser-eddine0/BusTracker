@@ -5,11 +5,14 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\TotpService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class AuthController extends Controller
@@ -131,6 +134,55 @@ class AuthController extends Controller
             ], 403);
         }
 
+        if ($user->two_factor_enabled && $user->two_factor_secret) {
+            $challengeToken = Str::random(64);
+            Cache::put(
+                '2fa_challenge:'.hash('sha256', $challengeToken),
+                ['user_id' => $user->id],
+                now()->addMinutes(5)
+            );
+
+            return response()->json([
+                'requires_2fa' => true,
+                'challenge_token' => $challengeToken,
+                'message' => 'Two-factor authentication code required.',
+            ]);
+        }
+
+        return $this->issueLoginResponse($user, $auditLogger);
+    }
+
+    public function verifyTwoFactor(Request $request, TotpService $totp, AuditLogger $auditLogger): JsonResponse
+    {
+        $validated = $request->validate([
+            'challenge_token' => ['required', 'string', 'min:32'],
+            'code' => ['required', 'digits:6'],
+        ]);
+
+        $cacheKey = '2fa_challenge:'.hash('sha256', $validated['challenge_token']);
+        $challenge = Cache::get($cacheKey);
+
+        if (! is_array($challenge) || empty($challenge['user_id'])) {
+            return response()->json(['message' => 'Two-factor challenge is invalid or expired.'], 422);
+        }
+
+        $user = User::query()->find((int) $challenge['user_id']);
+        if (! $user || $user->status !== 'active' || ! $user->two_factor_enabled || ! $user->two_factor_secret) {
+            Cache::forget($cacheKey);
+            return response()->json(['message' => 'Two-factor verification failed.'], 403);
+        }
+
+        if (! $totp->verifyCode((string) $user->two_factor_secret, $validated['code'])) {
+            return response()->json(['message' => 'Invalid two-factor authentication code.'], 422);
+        }
+
+        Cache::forget($cacheKey);
+
+        return $this->issueLoginResponse($user, $auditLogger);
+    }
+
+    private function issueLoginResponse(User $user, AuditLogger $auditLogger): JsonResponse
+    {
         $user->tokens()->delete();
         $token = $user->createToken('auth_token')->plainTextToken;
 

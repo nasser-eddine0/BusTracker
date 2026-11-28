@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Route;
 Route::middleware('throttle.role:5,1')->group(function () {
     Route::post('/register', [AuthController::class, 'register']);
     Route::post('/login', [AuthController::class, 'login']);
+    Route::post('/login/verify-2fa', [AuthController::class, 'verifyTwoFactor']);
     Route::post('/activate-account', [AuthController::class, 'activateAccount']);
 });
 Route::post('/stripe/webhook', [StripeWebhookController::class, 'handle']);
@@ -34,6 +35,9 @@ Route::middleware(['auth:sanctum', 'school.owner'])->group(function () {
         Route::get('/account', [AccountController::class, 'show']);
         Route::put('/account', [AccountController::class, 'update']);
         Route::put('/account/password', [AccountController::class, 'password'])->middleware('throttle:5,1');
+        Route::post('/account/2fa/setup', [AccountController::class, 'setupTwoFactor']);
+        Route::post('/account/2fa/confirm', [AccountController::class, 'confirmTwoFactor']);
+        Route::post('/account/2fa/disable', [AccountController::class, 'disableTwoFactor']);
         Route::get('/account/sessions', [AccountController::class, 'sessions']);
         Route::delete('/account/sessions/{session}', [AccountController::class, 'revoke'])->whereNumber('session');
         Route::get('/audit-logs', [AuditLogController::class, 'index']);
