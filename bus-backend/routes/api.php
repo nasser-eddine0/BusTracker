@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\SuperAdmin\AccountController;
 use App\Http\Controllers\Api\SuperAdmin\FirebaseSyncController;
 use App\Http\Controllers\Api\SuperAdmin\SchoolController;
 use App\Http\Controllers\Api\TripController;
+use App\Http\Controllers\Api\TripHandoverController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('throttle.role:5,1')->group(function () {
@@ -87,6 +88,12 @@ Route::middleware(['auth:sanctum', 'school.owner'])->group(function () {
         Route::put('/buses/{bus}', [AdminController::class, 'updateBus']);
         Route::delete('/buses/{bus}', [AdminController::class, 'destroyBus']);
         Route::post('/buses/bulk-delete', [AdminController::class, 'bulkDestroyBuses']);
+        Route::post('/buses/{bus}/schedule-trip', [TripHandoverController::class, 'scheduleTrip']);
+
+        Route::post('/trips/{trip}/handover', [TripHandoverController::class, 'initiate']);
+        Route::post('/trips/{trip}/handover/manual-complete', [TripHandoverController::class, 'manualComplete']);
+        Route::post('/trips/{trip}/handover/cancel', [TripHandoverController::class, 'cancel']);
+        Route::post('/trips/handovers/escalate-expired', [TripHandoverController::class, 'escalateExpired']);
 
         Route::post('/assignments', [AdminController::class, 'assignStudents']);
     });
@@ -102,6 +109,8 @@ Route::middleware(['auth:sanctum', 'school.owner'])->group(function () {
         Route::post('/trip/start', [TripController::class, 'start']);
         Route::post('/trip/nudge-parent', [TripController::class, 'nudgeParent']);
         Route::post('/trip/report-incident', [TripController::class, 'reportIncident']);
+        Route::post('/trip/request-backup', [TripHandoverController::class, 'requestBackup']);
+        Route::post('/handovers/{handover}/confirm', [TripHandoverController::class, 'confirm']);
         Route::post('/students/{student}/status', [DriverController::class, 'updateStudentStatus']);
         Route::get('/notifications', [DriverController::class, 'notifications']);
         Route::post('/notifications/mark-read', [DriverController::class, 'markNotificationsRead']);

@@ -202,10 +202,11 @@ class ParentController extends Controller
             ], fn (FirebaseService $firebase) => $firebase->updateTripAttendance($trip, (int) $student->id, 'ready'));
         }
 
-        if ($student->bus?->driver_id) {
+        $targetDriverId = $trip?->driver_id ?? $student->bus?->driver_id;
+        if ($targetDriverId) {
             $notification = Notification::create([
                 'school_id' => $schoolId,
-                'recipient_user_id' => $student->bus->driver_id,
+                'recipient_user_id' => $targetDriverId,
                 'parent_id' => $parent->id,
                 'student_id' => $student->id,
                 'bus_id' => $student->bus_id,
@@ -271,10 +272,11 @@ class ParentController extends Controller
             ], fn (FirebaseService $firebase) => $firebase->updateTripAttendance($trip, (int) $student->id, 'absent'));
         }
 
-        if ($student->bus?->driver_id) {
+        $targetDriverId = $trip?->driver_id ?? $student->bus?->driver_id;
+        if ($targetDriverId) {
             $notification = Notification::create([
                 'school_id' => $schoolId,
-                'recipient_user_id' => $student->bus->driver_id,
+                'recipient_user_id' => $targetDriverId,
                 'parent_id' => $parent->id,
                 'student_id' => $student->id,
                 'bus_id' => $student->bus_id,

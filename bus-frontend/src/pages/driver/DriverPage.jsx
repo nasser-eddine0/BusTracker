@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useLocation, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import Sidebar from "../../components/ui/Sidebar";
-import { finalizeDriverTrip, fetchDriverDashboard, fetchDriverNotifications, startDriverTrip, updateDriverStudentStatus, pingDriverLocation, nudgeParent, reportDriverIncident, markDriverNotificationsRead } from "../../api/driver";
+import { confirmDriverHandover, finalizeDriverTrip, fetchDriverDashboard, fetchDriverNotifications, startDriverTrip, updateDriverStudentStatus, pingDriverLocation, nudgeParent, reportDriverIncident, requestDriverBackup, markDriverNotificationsRead } from "../../api/driver";
 import { useAuth } from "../../context/AuthContextObject";
 import { useActiveTripById, useRealtime } from "../../context/useRealtime";
 import useNotificationSocket from "../../hooks/useNotificationSocket";
@@ -26,6 +26,7 @@ function DriverPage() {
   const driverNavigation = useMemo(() => buildDriverNavigation(t), [t]);
   const { busLocations: liveLocations } = useRealtime();
   const [bus, setBus] = useState(null);
+  const [pendingHandover, setPendingHandover] = useState(null);
   const [studentsMap, setStudentsMap] = useState({});
   const [driverEvents, setDriverEvents] = useState([]);
   const [activeTripId, setActiveTripId] = useState(null);
@@ -63,6 +64,7 @@ function DriverPage() {
       const data = await fetchDriverDashboard();
       const isInProgress = ["in_progress", "delayed", "emergency"].includes(data.bus?.tripStatus) && Boolean(data.bus?.activeTripId);
       setBus(data.bus || null);
+      setPendingHandover(data.pendingHandover || null);
       setStudentsMap(data.students || {});
       setDriverEvents(data.notifications || []);
       setActiveTripId(data.bus?.activeTripId || null);
@@ -362,6 +364,39 @@ function DriverPage() {
     }
   };
 
+  const handleConfirmHandover = async (payload) => {
+    if (!pendingHandover?.id) return false;
+    setTripBusy(true);
+    try {
+      await confirmDriverHandover(pendingHandover.id, payload);
+      toast.success("Relève confirmée.");
+      await refreshDriverDashboard();
+      return true;
+    } catch (error) {
+      toast.error(error?.response?.data?.message || t("saveError"));
+      await refreshDriverDashboard();
+      return false;
+    } finally {
+      setTripBusy(false);
+    }
+  };
+
+  const handleRequestBackup = async (reason) => {
+    if (!activeTripId || !reason?.trim()) return false;
+    setTripBusy(true);
+    try {
+      await requestDriverBackup(activeTripId, reason.trim());
+      toast.success(t("backupRequested") || "Demande de relève envoyée à l'école.");
+      await refreshDriverDashboard();
+      return true;
+    } catch (error) {
+      toast.error(error?.response?.data?.message || t("saveError"));
+      return false;
+    } finally {
+      setTripBusy(false);
+    }
+  };
+
   const handleLogout = async () => {
     await signOut();
     navigate("/signin", { replace: true });
@@ -383,7 +418,8 @@ function DriverPage() {
             tripCompleted={tripCompleted} currentStudent={currentStudent} handleStartTrip={handleStartTrip}
             handleDrop={handleDrop} handleStudentAction={handleStudentAction} handleSelectStudent={handleSelectStudent}
             handleNudgeParent={handleNudgeParent} handleReportIncident={handleReportIncident} distanceToTarget={distanceToTarget} statusText={statusText}
-            statusStage={statusStage} bus={bus}
+            statusStage={statusStage} bus={bus} pendingHandover={pendingHandover} driverName={user?.name || ""}
+            handleConfirmHandover={handleConfirmHandover} handleRequestBackup={handleRequestBackup}
           />
         );
     }

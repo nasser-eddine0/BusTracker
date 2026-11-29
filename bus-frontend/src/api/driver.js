@@ -72,3 +72,16 @@ export async function markDriverNotificationsRead() {
   const response = await api.post("/driver/notifications/mark-read");
   return response.data;
 }
+
+export async function confirmDriverHandover(handoverId, payload) {
+  const response = await api.post(`/driver/handovers/${handoverId}/confirm`, payload);
+  return response.data;
+}
+
+export async function requestDriverBackup(tripId, reason) {
+  const response = await api.post("/driver/trip/request-backup", {
+    tripId: Number(tripId),
+    reason,
+  });
+  return response.data;
+}

@@ -8,6 +8,7 @@ use App\Models\Notification;
 use App\Models\Presence;
 use App\Models\Student;
 use App\Models\Trip;
+use App\Models\TripHandover;
 use App\Services\AdminNotificationRecipients;
 use App\Services\FirebaseService;
 use App\Services\NotificationBroadcaster;
@@ -23,7 +24,16 @@ class DriverController extends Controller
         $driver = $request->user();
         $schoolId = (int) $driver->school_id;
 
-        $bus = Bus::query()
+        $activeTripForDriver = Trip::query()
+            ->where('school_id', $schoolId)
+            ->where('driver_id', $driver->id)
+            ->whereIn('status', Trip::ACTIVE_STATUSES)
+            ->whereDate('trip_date', now()->toDateString())
+            ->with(['bus.students.parent', 'bus.activeTrip'])
+            ->latest('id')
+            ->first();
+
+        $bus = $activeTripForDriver?->bus ?? Bus::query()
             ->where('school_id', $schoolId)
             ->with(['students.parent', 'activeTrip'])
             ->where('driver_id', $driver->id)
@@ -47,8 +57,40 @@ class DriverController extends Controller
             $bus->load(['students.parent', 'activeTrip']);
         }
 
+        $pendingHandover = TripHandover::query()
+            ->where('school_id', $schoolId)
+            ->where('to_driver_id', $driver->id)
+            ->where('status', 'pending')
+            ->with(['trip.bus'])
+            ->latest('id')
+            ->first();
+
+        $pendingHandoverPayload = null;
+        if ($pendingHandover && $pendingHandover->trip) {
+            $expectedStudents = Student::query()
+                ->where('school_id', $schoolId)
+                ->whereIn('id', $pendingHandover->expected_student_ids ?? [])
+                ->orderBy('full_name')
+                ->get(['id', 'full_name']);
+
+            $pendingHandoverPayload = [
+                'id' => (string) $pendingHandover->id,
+                'tripId' => (string) $pendingHandover->trip_id,
+                'routeName' => $pendingHandover->trip->bus?->route_name ?? '',
+                'busName' => $pendingHandover->trip->bus?->bus_name ?? '',
+                'tripType' => $pendingHandover->trip->type,
+                'reason' => $pendingHandover->reason,
+                'expectedMountedCount' => (int) $pendingHandover->expected_mounted_count,
+                'expectedStudents' => $expectedStudents->map(fn (Student $s) => [
+                    'id' => (string) $s->id,
+                    'name' => $s->full_name,
+                ])->all(),
+            ];
+        }
+
         return response()->json([
-            'bus' => $bus ? $this->serializeBus($bus) : null,
+            'bus' => $bus ? $this->serializeBus($bus, $driver->id) : null,
+            'pendingHandover' => $pendingHandoverPayload,
             'students' => $bus
                 ? $bus->students
                     ->sortBy('full_name')
@@ -84,11 +126,29 @@ class DriverController extends Controller
         ]);
 
         $driver = $request->user();
-        $bus = Bus::query()
+
+        $activeTripOnBus = Trip::query()
             ->where('school_id', $schoolId)
-            ->where('id', $validated['busId'])
-            ->where('driver_id', $driver->id)
-            ->firstOrFail();
+            ->where('bus_id', $validated['busId'])
+            ->whereIn('status', Trip::ACTIVE_STATUSES)
+            ->whereDate('trip_date', now()->toDateString())
+            ->latest('id')
+            ->first();
+
+        if ($activeTripOnBus) {
+            if ((int) $activeTripOnBus->driver_id !== (int) $driver->id) {
+                return response()->json(['message' => 'You are not the active driver for this trip.'], 403);
+            }
+            $bus = Bus::query()->where('school_id', $schoolId)->findOrFail($validated['busId']);
+        } else {
+            $bus = Bus::query()
+                ->where('school_id', $schoolId)
+                ->where('id', $validated['busId'])
+                ->first();
+            if (! $bus || (int) $bus->driver_id !== (int) $driver->id) {
+                return response()->json(['message' => 'You are not assigned to this bus.'], 403);
+            }
+        }
 
         if ((int) $student->bus_id !== (int) $bus->id) {
             return response()->json(['message' => 'Student is not assigned to this bus.'], 422);
@@ -256,8 +316,11 @@ class DriverController extends Controller
         return response()->json(['message' => 'Notifications marked as read.']);
     }
 
-    private function serializeBus(Bus $bus): array
+    private function serializeBus(Bus $bus, ?int $viewerDriverId = null): array
     {
+        $activeTrip = $bus->activeTrip;
+        $isViewerActiveDriver = ! $activeTrip || ! $viewerDriverId || (int) $activeTrip->driver_id === $viewerDriverId;
+
         return [
             'id' => (string) $bus->id,
             'name' => $bus->bus_name,
@@ -265,11 +328,11 @@ class DriverController extends Controller
             'plateNumber' => $bus->plate_number,
             'capacity' => $bus->capacity,
             'driverName' => $bus->driver?->name ?? '',
-            'tripStatus' => $bus->trip_status,
-            'activeTripId' => $bus->activeTrip?->id ? (string) $bus->activeTrip->id : null,
-            'incidentReason' => $bus->activeTrip?->incident_reason,
-            'incidentSeverity' => $bus->activeTrip?->incident_severity,
-            'incidentReportedAt' => $bus->activeTrip?->incident_reported_at?->toISOString(),
+            'tripStatus' => $isViewerActiveDriver ? $bus->trip_status : 'idle',
+            'activeTripId' => $isViewerActiveDriver && $activeTrip?->id ? (string) $activeTrip->id : null,
+            'incidentReason' => $isViewerActiveDriver ? $activeTrip?->incident_reason : null,
+            'incidentSeverity' => $isViewerActiveDriver ? $activeTrip?->incident_severity : null,
+            'incidentReportedAt' => $isViewerActiveDriver ? $activeTrip?->incident_reported_at?->toISOString() : null,
             'insuranceExpiresAt' => $bus->insurance_expires_at?->toDateString(),
             'inspectionExpiresAt' => $bus->inspection_expires_at?->toDateString(),
             'driverLicenseExpiresAt' => $bus->driver?->license_expires_at?->toDateString(),

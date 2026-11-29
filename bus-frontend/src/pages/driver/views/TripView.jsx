@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { HiCheckCircle, HiHome, HiLocationMarker, HiXCircle } from "react-icons/hi";
 import { HiClock } from "react-icons/hi2";
+import { useLanguage } from "../../../i18n";
 import DriverMapPanel from "../components/DriverMapPanel";
 
 const STATUS_BADGE = {
@@ -52,6 +53,10 @@ function TripView({
   distanceToTarget,
   statusText,
   bus,
+  pendingHandover,
+  driverName,
+  handleConfirmHandover,
+  handleRequestBackup,
 }) {
   // showMap toggles between student list view and map view for the current target
   const [showMap, setShowMap] = useState(false);
@@ -59,7 +64,196 @@ function TripView({
   const [incidentKind, setIncidentKind] = useState("delayed");
   const [incidentSeverity, setIncidentSeverity] = useState("medium");
   const [incidentReason, setIncidentReason] = useState("");
+  const [mismatchMode, setMismatchMode] = useState(false);
+  const [checkedIds, setCheckedIds] = useState([]);
+  const [extraCount, setExtraCount] = useState(0);
+  const { lang } = useLanguage();
+  const isAr = lang === "ar";
+  const [gpsPermission, setGpsPermission] = useState("unknown");
   const expiryWarnings = getExpiryWarnings(bus);
+
+  useEffect(() => {
+    if (!pendingHandover) return undefined;
+    if (typeof navigator === "undefined" || !navigator.permissions?.query) return undefined;
+    let active = true;
+    navigator.permissions
+      .query({ name: "geolocation" })
+      .then((status) => {
+        if (!active) return;
+        setGpsPermission(status.state);
+        status.onchange = () => {
+          if (active) setGpsPermission(status.state);
+        };
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [pendingHandover]);
+
+  const requestGpsPermission = () => {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      setGpsPermission("unsupported");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      () => setGpsPermission("granted"),
+      () => setGpsPermission("denied"),
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
+  if (pendingHandover) {
+    const expectedList = pendingHandover.expectedStudents || [];
+    return (
+      <div className="grid min-h-[calc(100vh-120px)] place-items-center" dir={isAr ? "rtl" : "ltr"}>
+        <div className="w-full max-w-md space-y-4 rounded-[28px] border border-amber-200 bg-white p-6 shadow-[var(--shadow-panel)]">
+          <div className={`rounded-2xl bg-amber-50 p-4 ${isAr ? "text-right" : "text-left"}`}>
+            <p className="text-xs font-bold uppercase tracking-wider text-amber-800">
+              {isAr ? "تم تكليفك باستلام رحلة" : "Relève de trajet assignée"}
+            </p>
+            <h2 className="mt-1 text-xl font-extrabold text-main">{driverName || t("driver")}</h2>
+            <p className="mt-1 text-sm text-muted">
+              {pendingHandover.busName} • {pendingHandover.routeName} ({pendingHandover.tripType})
+            </p>
+            <p className="mt-2 text-xs font-semibold text-amber-900">
+              {isAr ? "السبب:" : "Motif :"} {pendingHandover.reason}
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-line bg-card-soft p-4 text-center">
+            <p className="text-sm font-extrabold text-main">
+              {isAr
+                ? `النظام يسجل ${pendingHandover.expectedMountedCount} أطفال على متن الحافلة`
+                : `Le système enregistre ${pendingHandover.expectedMountedCount} enfant(s) à bord`}
+            </p>
+            <p className="mt-1 text-xs text-muted">
+              {isAr
+                ? "قم بعدّ الأطفال فعلياً داخل حافلتك قبل تأكيد الاستلام."
+                : "Comptez les enfants dans votre véhicule avant de confirmer la relève."}
+            </p>
+          </div>
+
+          <div className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs ${
+            gpsPermission === "granted"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : gpsPermission === "denied"
+                ? "border-rose-200 bg-rose-50 text-rose-700"
+                : "border-sky-200 bg-sky-50 text-sky-800"
+          }`}>
+            <span className="font-bold">
+              {gpsPermission === "granted"
+                ? (isAr ? "✓ إذن الموقع (GPS) مفعّل" : "✓ Permission GPS activée")
+                : gpsPermission === "denied"
+                  ? (isAr ? "⚠️ إذن الموقع مرفوض — فعّله من إعدادات المتصفح" : "⚠️ GPS refusé — autorisez-le dans le navigateur")
+                  : (isAr ? "📍 تأكد من تفعيل إذن الموقع قبل الاستلام" : "📍 Activez le GPS avant de confirmer")}
+            </span>
+            {gpsPermission !== "granted" ? (
+              <button
+                type="button"
+                onClick={requestGpsPermission}
+                className="rounded-xl bg-white px-3 py-1 font-extrabold text-main shadow-sm hover:bg-slate-50"
+              >
+                {isAr ? "تفعيل GPS الآن" : "Activer GPS"}
+              </button>
+            ) : null}
+          </div>
+
+          {!mismatchMode ? (
+            <div className="grid gap-3">
+              <button
+                type="button"
+                disabled={tripBusy}
+                onClick={() =>
+                  handleConfirmHandover?.({
+                    confirmedStudentIds: expectedList.map((s) => Number(s.id)),
+                    extraCount: 0,
+                  })
+                }
+                className="h-14 w-full rounded-[18px] bg-emerald-500 text-sm font-extrabold text-white shadow-lg transition hover:bg-emerald-400 disabled:opacity-60"
+              >
+                {isAr
+                  ? `✓ تأكيد: ${pendingHandover.expectedMountedCount} أطفال`
+                  : `✓ Confirmer : ${pendingHandover.expectedMountedCount} enfant(s)`}
+              </button>
+              <button
+                type="button"
+                disabled={tripBusy}
+                onClick={() => {
+                  setCheckedIds(expectedList.map((s) => String(s.id)));
+                  setExtraCount(0);
+                  setMismatchMode(true);
+                }}
+                className="h-12 w-full rounded-[18px] border border-amber-300 bg-amber-50 text-sm font-bold text-amber-900 transition hover:bg-amber-100 disabled:opacity-60"
+              >
+                {isAr ? "العدد مختلف" : "Le nombre est différent"}
+              </button>
+            </div>
+          ) : (
+            <div className={`space-y-3 ${isAr ? "text-right" : "text-left"}`}>
+              <p className="text-xs font-bold text-main">
+                {isAr ? "حدد أسماء الأطفال الموجودين معك:" : "Cochez les enfants présents avec vous :"}
+              </p>
+              <div className="max-h-56 space-y-2 overflow-y-auto rounded-2xl border border-line p-3">
+                {expectedList.map((s) => {
+                  const sid = String(s.id);
+                  const checked = checkedIds.includes(sid);
+                  return (
+                    <label key={sid} className="flex items-center gap-2 text-sm font-semibold text-main">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setCheckedIds((prev) =>
+                            prev.includes(sid) ? prev.filter((id) => id !== sid) : [...prev, sid]
+                          )
+                        }
+                      />
+                      <span>{s.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              <label className="block text-xs font-bold text-muted">
+                {isAr
+                  ? `أطفال إضافيون غير مدرجين (إذا كان العدد > ${pendingHandover.expectedMountedCount}):`
+                  : `Enfants supplémentaires non listés (si > ${pendingHandover.expectedMountedCount}) :`}
+                <input
+                  type="number"
+                  min={0}
+                  value={extraCount}
+                  onChange={(e) => setExtraCount(Math.max(0, Number(e.target.value) || 0))}
+                  className="app-input mt-1"
+                />
+              </label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={tripBusy}
+                  onClick={() =>
+                    handleConfirmHandover?.({
+                      confirmedStudentIds: checkedIds.map((id) => Number(id)),
+                      extraCount,
+                    })
+                  }
+                  className="h-12 flex-1 rounded-2xl bg-amber-500 text-xs font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-60"
+                >
+                  {isAr ? "إبلاغ الإدارة بالاختلاف" : "Signaler l'écart à l'école"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMismatchMode(false)}
+                  className="h-12 rounded-2xl border border-line px-4 text-xs font-bold text-muted"
+                >
+                  {isAr ? "رجوع" : "Retour"}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   const submitIncident = async (event) => {
     event.preventDefault();
@@ -248,6 +442,21 @@ function TripView({
               className="h-11 w-full rounded-[16px] border border-amber-300 bg-amber-50 text-xs font-bold text-amber-800 transition hover:bg-amber-100 disabled:opacity-60"
             >
               ⚠️ {t("reportIncident") || "Signaler retard / incident"}
+            </button>
+
+            <button
+              type="button"
+              disabled={tripBusy || !handleRequestBackup}
+              onClick={() =>
+                handleRequestBackup?.(
+                  isAr
+                    ? "لا أستطيع المتابعة — أحتاج سائقاً بديلاً فوراً"
+                    : "Impossible de continuer — besoin urgent d'un chauffeur de secours"
+                )
+              }
+              className="h-11 w-full rounded-[16px] border border-rose-300 bg-rose-50 text-xs font-extrabold text-rose-700 transition hover:bg-rose-100 disabled:opacity-60"
+            >
+              🚨 {isAr ? "لا أستطيع المتابعة — أحتاج سائقاً بديلاً" : "Besoin d'un chauffeur de secours"}
             </button>
 
             {incidentOpen ? (

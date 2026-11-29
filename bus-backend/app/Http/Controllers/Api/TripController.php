@@ -8,6 +8,7 @@ use App\Models\Notification;
 use App\Models\Presence;
 use App\Models\Student;
 use App\Models\Trip;
+use App\Models\TripDriverAssignment;
 use App\Services\AdminNotificationRecipients;
 use App\Services\AuditLogger;
 use App\Services\FirebaseService;
@@ -29,16 +30,46 @@ class TripController extends Controller
         $validated = $request->validate([
             'busId' => ['required', 'integer', $this->tenantExists('buses', $schoolId)],
             'type' => ['nullable', Rule::in(['aller', 'retour'])],
+            'tripId' => ['nullable', 'integer', $this->tenantExists('trips', $schoolId)],
         ]);
 
         $driver = $request->user();
+
+        if (! empty($validated['tripId'])) {
+            $scheduledCheck = Trip::query()
+                ->where('school_id', $schoolId)
+                ->where('id', $validated['tripId'])
+                ->where('bus_id', $validated['busId'])
+                ->where('status', 'scheduled')
+                ->first();
+
+            if ($scheduledCheck && (int) $scheduledCheck->driver_id !== (int) $driver->id) {
+                return response()->json(['message' => 'This scheduled trip is assigned to another driver.'], 403);
+            }
+        }
+
         [$bus, $trip, $staleActiveTrip] = DB::transaction(function () use ($schoolId, $validated, $driver) {
-            $bus = Bus::query()
+            $scheduledTrip = ! empty($validated['tripId'])
+                ? Trip::query()
+                    ->where('school_id', $schoolId)
+                    ->where('id', $validated['tripId'])
+                    ->where('bus_id', $validated['busId'])
+                    ->where('status', 'scheduled')
+                    ->where('driver_id', $driver->id)
+                    ->lockForUpdate()
+                    ->first()
+                : null;
+
+            $busQuery = Bus::query()
                 ->where('school_id', $schoolId)
                 ->where('id', $validated['busId'])
-                ->where('driver_id', $driver->id)
-                ->lockForUpdate()
-                ->firstOrFail();
+                ->lockForUpdate();
+
+            if (! $scheduledTrip) {
+                $busQuery->where('driver_id', $driver->id);
+            }
+
+            $bus = $busQuery->firstOrFail();
 
             $bus->load(['students.parent', 'activeTrip']);
             $staleActiveTrip = $bus->activeTrip;
@@ -51,12 +82,29 @@ class TripController extends Controller
             // Reset all students to waiting before starting a new trip
             $bus->students()->update(['status' => 'waiting']);
 
-            $trip = $driver->startTrip($bus, $validated['type'] ?? 'aller');
+            if ($scheduledTrip) {
+                $scheduledTrip->update([
+                    'status' => 'in_progress',
+                    'started_at' => now(),
+                ]);
+                $trip = $scheduledTrip;
+            } else {
+                $trip = $driver->startTrip($bus, $validated['type'] ?? 'aller');
+            }
 
             $bus->update([
                 'trip_status' => 'in_progress',
                 'trip_started_at' => now(),
                 'trip_completed_at' => null,
+            ]);
+
+            TripDriverAssignment::create([
+                'school_id' => $bus->school_id,
+                'trip_id' => $trip->id,
+                'driver_id' => $driver->id,
+                'bus_id' => $bus->id,
+                'from_at' => now(),
+                'changed_by' => $driver->id,
             ]);
 
             // Bulk-insert presence records for all students assigned to this bus

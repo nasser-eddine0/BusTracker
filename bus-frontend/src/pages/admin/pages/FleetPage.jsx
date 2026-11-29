@@ -1,7 +1,15 @@
 import { useState } from "react";
 import toast from "react-hot-toast";
 import { HiPencilSquare, HiTrash, HiUserPlus } from "react-icons/hi2";
-import { createAdminBus, updateAdminBus, deleteAdminBus, bulkDeleteAdminBuses } from "../../../api/admin";
+import {
+  bulkDeleteAdminBuses,
+  cancelTripHandover,
+  createAdminBus,
+  deleteAdminBus,
+  initiateTripHandover,
+  manualCompleteTripHandover,
+  updateAdminBus,
+} from "../../../api/admin";
 import ActionButton from "../../../components/ui/ActionButton";
 import PanelCard from "../../../components/ui/PanelCard";
 import SectionHeader from "../../../components/ui/SectionHeader";
@@ -19,6 +27,14 @@ function FleetPage({ buses, drivers, students, onRefresh, setBootstrap }) {
   const [isSaving, setIsSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
+  const [handoverBus, setHandoverBus] = useState(null);
+  const [handoverForm, setHandoverForm] = useState({
+    driverId: "",
+    reason: "",
+    emergencyOverride: false,
+    overrideReason: "",
+    manualReason: "",
+  });
 
   const filteredBuses = buses.filter((bus) =>
     matchesSmartSearch(search, [bus.name, bus.routeName, bus.plateNumber, bus.driverName])
@@ -197,6 +213,22 @@ function FleetPage({ buses, drivers, students, onRefresh, setBootstrap }) {
                   >
                     <HiPencilSquare className="text-lg" />
                   </button>
+                  {bus.activeTripId ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setHandoverBus(bus);
+                        setHandoverForm({ driverId: "", reason: "", emergencyOverride: false, overrideReason: "", manualReason: "" });
+                      }}
+                      className={`rounded-2xl border px-3 py-2 text-xs font-bold transition ${
+                        bus.activeHandover?.status === "mismatch_frozen"
+                          ? "border-rose-300 bg-rose-50 text-rose-700"
+                          : "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                      }`}
+                    >
+                      {bus.activeHandover ? `Relève (${bus.activeHandover.status})` : "Relève"}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => handleDelete(bus.id)}
@@ -218,6 +250,146 @@ function FleetPage({ buses, drivers, students, onRefresh, setBootstrap }) {
           onClose={() => setShowForm(false)}
         >
           <BusForm form={form} setForm={setForm} onSubmit={handleSubmit} isSaving={isSaving} drivers={drivers} />
+        </ModalShell>
+      ) : null}
+
+      {handoverBus ? (
+        <ModalShell
+          title={`Relève : ${handoverBus.name}`}
+          description="Assigner un chauffeur de secours ou finaliser une relève en cours."
+          onClose={() => setHandoverBus(null)}
+        >
+          {handoverBus.activeHandover ? (
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+                <p className="font-bold">Statut : {handoverBus.activeHandover.status}</p>
+                <p className="mt-1">Chauffeur de secours : {handoverBus.activeHandover.toDriverName}</p>
+                <p className="mt-1">Motif : {handoverBus.activeHandover.reason}</p>
+                {handoverBus.activeHandover.unaccountedStudentIds?.length > 0 ? (
+                  <p className="mt-2 font-extrabold text-rose-700">
+                    ⚠️ Élèves non comptabilisés : {handoverBus.activeHandover.unaccountedStudentIds
+                      .map((id) => students.find((s) => s.id === id)?.name || `#${id}`)
+                      .join(", ")}
+                  </p>
+                ) : null}
+              </div>
+              <textarea
+                rows={2}
+                value={handoverForm.manualReason}
+                onChange={(e) => setHandoverForm((prev) => ({ ...prev, manualReason: e.target.value }))}
+                placeholder="Motif écrit pour finalisation manuelle..."
+                className="app-input"
+              />
+              <div className="flex flex-wrap justify-end gap-2">
+                <ActionButton
+                  type="button"
+                  variant="danger"
+                  disabled={isSaving}
+                  onClick={async () => {
+                    setIsSaving(true);
+                    try {
+                      await cancelTripHandover(handoverBus.activeTripId);
+                      toast.success("Relève annulée.");
+                      setHandoverBus(null);
+                      await onRefresh();
+                    } catch (err) {
+                      toast.error(err?.response?.data?.message || t("saveError"));
+                    } finally {
+                      setIsSaving(false);
+                    }
+                  }}
+                >
+                  Annuler relève
+                </ActionButton>
+                <ActionButton
+                  type="button"
+                  disabled={isSaving || !handoverForm.manualReason.trim()}
+                  onClick={async () => {
+                    setIsSaving(true);
+                    try {
+                      await manualCompleteTripHandover(handoverBus.activeTripId, handoverForm.manualReason.trim());
+                      toast.success("Relève complétée manuellement.");
+                      setHandoverBus(null);
+                      await onRefresh();
+                    } catch (err) {
+                      toast.error(err?.response?.data?.message || t("saveError"));
+                    } finally {
+                      setIsSaving(false);
+                    }
+                  }}
+                >
+                  Compléter manuellement
+                </ActionButton>
+              </div>
+            </div>
+          ) : (
+            <form
+              className="space-y-4"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setIsSaving(true);
+                try {
+                  await initiateTripHandover(handoverBus.activeTripId, {
+                    driverId: Number(handoverForm.driverId),
+                    reason: handoverForm.reason.trim(),
+                    emergencyOverride: handoverForm.emergencyOverride,
+                    overrideReason: handoverForm.overrideReason.trim() || undefined,
+                  });
+                  toast.success("Chauffeur de secours assigné (pending).");
+                  setHandoverBus(null);
+                  await onRefresh();
+                } catch (err) {
+                  toast.error(err?.response?.data?.message || t("saveError"));
+                } finally {
+                  setIsSaving(false);
+                }
+              }}
+            >
+              <select
+                required
+                className="app-input"
+                value={handoverForm.driverId}
+                onChange={(e) => setHandoverForm((prev) => ({ ...prev, driverId: e.target.value }))}
+              >
+                <option value="">Sélectionner un chauffeur de secours</option>
+                {drivers.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} {d.licenseExpiresAt && new Date(d.licenseExpiresAt) < new Date() ? "(Permis expiré)" : ""}
+                  </option>
+                ))}
+              </select>
+              <textarea
+                rows={2}
+                required
+                value={handoverForm.reason}
+                onChange={(e) => setHandoverForm((prev) => ({ ...prev, reason: e.target.value }))}
+                placeholder="Motif de la relève (panne, urgence...)"
+                className="app-input"
+              />
+              <label className="flex items-center gap-2 text-xs font-bold text-amber-800">
+                <input
+                  type="checkbox"
+                  checked={handoverForm.emergencyOverride}
+                  onChange={(e) => setHandoverForm((prev) => ({ ...prev, emergencyOverride: e.target.checked }))}
+                />
+                Emergency Override (si permis expiré)
+              </label>
+              {handoverForm.emergencyOverride ? (
+                <input
+                  required
+                  className="app-input"
+                  value={handoverForm.overrideReason}
+                  onChange={(e) => setHandoverForm((prev) => ({ ...prev, overrideReason: e.target.value }))}
+                  placeholder="Justification écrite obligatoire pour l'audit"
+                />
+              ) : null}
+              <div className="flex justify-end">
+                <ActionButton type="submit" disabled={isSaving}>
+                  Assigner (pending)
+                </ActionButton>
+              </div>
+            </form>
+          )}
         </ModalShell>
       ) : null}
     </div>

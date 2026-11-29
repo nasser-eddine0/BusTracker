@@ -147,3 +147,18 @@ export async function disableSchoolAdmin2fa(payload) {
   const response = await api.post("/admin/security/2fa/disable", payload);
   return response.data;
 }
+
+export async function initiateTripHandover(tripId, payload) {
+  const response = await api.post(`/admin/trips/${tripId}/handover`, payload);
+  return response.data;
+}
+
+export async function manualCompleteTripHandover(tripId, reason) {
+  const response = await api.post(`/admin/trips/${tripId}/handover/manual-complete`, { reason });
+  return response.data;
+}
+
+export async function cancelTripHandover(tripId) {
+  const response = await api.post(`/admin/trips/${tripId}/handover/cancel`);
+  return response.data;
+}

@@ -12,6 +12,7 @@ use App\Models\Presence;
 use App\Models\School;
 use App\Models\Student;
 use App\Models\Trip;
+use App\Models\TripHandover;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\FirebaseMembershipSynchronizer;
@@ -981,6 +982,16 @@ class AdminController extends Controller
             || $bus->last_location_received_at->lt(now()->subSeconds(60))
         );
 
+        $openHandover = $bus->activeTrip
+            ? TripHandover::query()
+                ->where('school_id', $bus->school_id)
+                ->where('trip_id', $bus->activeTrip->id)
+                ->whereIn('status', TripHandover::OPEN_STATUSES)
+                ->with('toDriver:id,name')
+                ->latest('id')
+                ->first()
+            : null;
+
         return [
             'name' => $bus->bus_name,
             'routeName' => $bus->route_name,
@@ -991,6 +1002,14 @@ class AdminController extends Controller
             'schoolName' => $bus->school_name,
             'tripStatus' => $bus->trip_status,
             'activeTripId' => $bus->activeTrip?->id ? (string) $bus->activeTrip->id : null,
+            'activeHandover' => $openHandover ? [
+                'id' => (string) $openHandover->id,
+                'status' => $openHandover->status,
+                'toDriverName' => $openHandover->toDriver?->name ?? '',
+                'reason' => $openHandover->reason,
+                'expectedMountedCount' => (int) $openHandover->expected_mounted_count,
+                'unaccountedStudentIds' => array_map('strval', $openHandover->unaccounted_student_ids ?? []),
+            ] : null,
             'incidentReason' => $bus->activeTrip?->incident_reason,
             'incidentSeverity' => $bus->activeTrip?->incident_severity,
             'incidentReportedAt' => $bus->activeTrip?->incident_reported_at?->toISOString(),

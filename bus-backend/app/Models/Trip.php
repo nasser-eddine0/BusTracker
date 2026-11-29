@@ -57,4 +57,9 @@ class Trip extends Model
     {
         return $this->hasMany(Presence::class, 'trip_id');
     }
+
+    public function driverAssignments(): HasMany
+    {
+        return $this->hasMany(TripDriverAssignment::class, 'trip_id');
+    }
 }
