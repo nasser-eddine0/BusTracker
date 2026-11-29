@@ -48,6 +48,26 @@ function BusForm({ form, setForm, onSubmit, isSaving, drivers }) {
           </option>
         ))}
       </select>
+      <div className="grid gap-4 md:grid-cols-2">
+        <label className="block text-xs font-bold text-muted">
+          Assurance (expiration)
+          <input
+            className="app-input mt-1"
+            type="date"
+            value={form.insuranceExpiresAt || ""}
+            onChange={(event) => setForm((current) => ({ ...current, insuranceExpiresAt: event.target.value }))}
+          />
+        </label>
+        <label className="block text-xs font-bold text-muted">
+          Visite technique (expiration)
+          <input
+            className="app-input mt-1"
+            type="date"
+            value={form.inspectionExpiresAt || ""}
+            onChange={(event) => setForm((current) => ({ ...current, inspectionExpiresAt: event.target.value }))}
+          />
+        </label>
+      </div>
       <div className="flex justify-end gap-3">
         <ActionButton type="submit" disabled={isSaving}>
           {isSaving ? t("loading") : t("saveBus")}

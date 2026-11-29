@@ -128,10 +128,16 @@ function ParentPage() {
     // Only show bus location when there is an active trip
     const hasActiveTrip = Boolean(effectiveTripId);
     const liveLocation = activeTrip?.live_location || busLocations[String(bus.id)] || null;
+    const lastLocationAt = liveLocation?.received_at || liveLocation?.updated_at || bus.lastLocationReceivedAt || null;
+    const isLocationStale = hasActiveTrip && (
+      !lastLocationAt || (Date.now() - new Date(lastLocationAt).getTime() > 60000)
+    );
 
     return {
       ...bus,
       activeTripId: effectiveTripId,
+      lastLocationAt,
+      isLocationStale,
       location: hasActiveTrip ? (liveLocation || bus.location || null) : null,
     };
   }, [activeTrip?.live_location, bus, busLocations, effectiveTripId]);

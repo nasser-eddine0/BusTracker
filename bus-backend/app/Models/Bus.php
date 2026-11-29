@@ -23,6 +23,10 @@ class Bus extends Model
         'school_name',
         'latitude_actuelle',
         'longitude_actuelle',
+        'last_location_captured_at',
+        'last_location_received_at',
+        'insurance_expires_at',
+        'inspection_expires_at',
         'trip_status',
         'trip_started_at',
         'trip_completed_at',
@@ -33,6 +37,10 @@ class Bus extends Model
         return [
             'latitude_actuelle' => 'float',
             'longitude_actuelle' => 'float',
+            'last_location_captured_at' => 'datetime',
+            'last_location_received_at' => 'datetime',
+            'insurance_expires_at' => 'date',
+            'inspection_expires_at' => 'date',
             'trip_started_at' => 'datetime',
             'trip_completed_at' => 'datetime',
         ];
@@ -61,7 +69,7 @@ class Bus extends Model
     public function activeTrip(): HasOne
     {
         return $this->hasOne(Trip::class)
-            ->where('trips.status', 'in_progress')
+            ->whereIn('trips.status', Trip::ACTIVE_STATUSES)
             ->whereDate('trips.trip_date', now()->toDateString())
             ->latestOfMany();
     }

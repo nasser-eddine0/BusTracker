@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useLocation, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
 import Sidebar from "../../components/ui/Sidebar";
-import { finalizeDriverTrip, fetchDriverDashboard, fetchDriverNotifications, startDriverTrip, updateDriverStudentStatus, pingDriverLocation, nudgeParent, markDriverNotificationsRead } from "../../api/driver";
+import { finalizeDriverTrip, fetchDriverDashboard, fetchDriverNotifications, startDriverTrip, updateDriverStudentStatus, pingDriverLocation, nudgeParent, reportDriverIncident, markDriverNotificationsRead } from "../../api/driver";
 import { useAuth } from "../../context/AuthContextObject";
 import { useActiveTripById, useRealtime } from "../../context/useRealtime";
 import useNotificationSocket from "../../hooks/useNotificationSocket";
@@ -61,7 +61,7 @@ function DriverPage() {
   const refreshDriverDashboard = useCallback(async () => {
     try {
       const data = await fetchDriverDashboard();
-      const isInProgress = data.bus?.tripStatus === "in_progress" && Boolean(data.bus?.activeTripId);
+      const isInProgress = ["in_progress", "delayed", "emergency"].includes(data.bus?.tripStatus) && Boolean(data.bus?.activeTripId);
       setBus(data.bus || null);
       setStudentsMap(data.students || {});
       setDriverEvents(data.notifications || []);
@@ -346,6 +346,22 @@ function DriverPage() {
     }
   };
 
+  const handleReportIncident = async ({ kind, severity, reason }) => {
+    if (!activeTripId || !reason?.trim()) return false;
+    setTripBusy(true);
+    try {
+      await reportDriverIncident(activeTripId, { kind, severity, reason: reason.trim() });
+      toast.success(t("incidentReported") || "Incident signalé.");
+      await refreshDriverDashboard();
+      return true;
+    } catch (error) {
+      toast.error(error?.response?.data?.message || t("saveError"));
+      return false;
+    } finally {
+      setTripBusy(false);
+    }
+  };
+
   const handleLogout = async () => {
     await signOut();
     navigate("/signin", { replace: true });
@@ -366,7 +382,7 @@ function DriverPage() {
             mountedCount={mountedCount} absentCount={absentCount} tripBusy={tripBusy} tripStarted={tripStarted}
             tripCompleted={tripCompleted} currentStudent={currentStudent} handleStartTrip={handleStartTrip}
             handleDrop={handleDrop} handleStudentAction={handleStudentAction} handleSelectStudent={handleSelectStudent}
-            handleNudgeParent={handleNudgeParent} distanceToTarget={distanceToTarget} statusText={statusText}
+            handleNudgeParent={handleNudgeParent} handleReportIncident={handleReportIncident} distanceToTarget={distanceToTarget} statusText={statusText}
             statusStage={statusStage} bus={bus}
           />
         );

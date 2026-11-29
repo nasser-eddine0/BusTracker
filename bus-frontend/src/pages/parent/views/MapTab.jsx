@@ -56,17 +56,40 @@ function MapTab({ t, busWithLiveLocation, student, distanceToBus, etaMinutes, pr
     : null;
 
   const targetCenter = busPosition || homePosition || DEFAULT_CENTER;
+  const isStale = Boolean(busWithLiveLocation?.isLocationStale);
+  const lastSeenLabel = busWithLiveLocation?.lastLocationAt
+    ? new Date(busWithLiveLocation.lastLocationAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : null;
 
   return (
     <div className="space-y-4">
+      {busWithLiveLocation?.incidentReason && (busWithLiveLocation?.tripStatus === "delayed" || busWithLiveLocation?.tripStatus === "emergency") ? (
+        <div className={`rounded-[20px] border px-4 py-3 text-sm font-bold ${
+          busWithLiveLocation.tripStatus === "emergency"
+            ? "border-rose-200 bg-rose-50 text-rose-700"
+            : "border-amber-200 bg-amber-50 text-amber-800"
+        }`}>
+          {busWithLiveLocation.tripStatus === "emergency" ? "🚨 " : "⏱️ "}
+          {busWithLiveLocation.incidentReason}
+        </div>
+      ) : null}
+
       <div className="rounded-[24px] border border-line bg-white p-4 shadow-sm">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex items-center justify-between gap-2">
           <div>
             <h3 className="text-lg font-extrabold text-main">{t("liveTracking")}</h3>
-            <p className="mt-0.5 text-xs text-muted">{t("busPosition")}</p>
+            <p className="mt-0.5 text-xs text-muted">
+              {lastSeenLabel ? `${t("busPosition")} • ${lastSeenLabel}` : t("busPosition")}
+            </p>
           </div>
-          <div className={`app-pill ${busPosition ? "!bg-emerald-50 !text-emerald-600" : ""}`}>
-            {busPosition ? t("online") : t("offline")}
+          <div className={`app-pill ${
+            !busPosition
+              ? ""
+              : isStale
+                ? "!bg-amber-50 !text-amber-700"
+                : "!bg-emerald-50 !text-emerald-600"
+          }`}>
+            {!busPosition ? t("offline") : isStale ? (t("staleSignal") || "Signal delayed") : t("online")}
           </div>
         </div>
         {proximityAlert ? (

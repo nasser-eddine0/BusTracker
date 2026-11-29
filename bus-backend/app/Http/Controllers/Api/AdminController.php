@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Imports\HeadersOnlyImport;
 use App\Imports\StudentsImport;
+use App\Models\AuditLog;
 use App\Models\Bus;
 use App\Models\Notification;
 use App\Models\Presence;
@@ -82,6 +83,7 @@ class AdminController extends Controller
             'password' => ['required', 'string', 'min:8'],
             'status' => ['nullable', Rule::in(['active', 'disabled'])],
             'cin' => ['nullable', 'string', 'max:100'],
+            'licenseExpiresAt' => ['nullable', 'date'],
             'busId' => ['nullable', 'integer', $this->tenantExists('buses', $schoolId)],
         ]);
 
@@ -99,6 +101,7 @@ class AdminController extends Controller
                 'password' => $validated['password'],
                 'status' => $validated['status'] ?? 'active',
                 'cin' => $validated['cin'] ?? null,
+                'license_expires_at' => $validated['licenseExpiresAt'] ?? null,
             ]);
 
             if ($user->role === 'driver' && $user->status === 'active') {
@@ -138,6 +141,7 @@ class AdminController extends Controller
             'password' => ['nullable', 'string', 'min:8'],
             'status' => ['required', Rule::in(['active', 'disabled'])],
             'cin' => ['nullable', 'string', 'max:100'],
+            'licenseExpiresAt' => ['nullable', 'date'],
             'busId' => ['nullable', 'integer', $this->tenantExists('buses', $schoolId)],
         ]);
 
@@ -152,6 +156,7 @@ class AdminController extends Controller
                 'phone' => $validated['phone'] ?? null,
                 'status' => $validated['status'],
                 'cin' => $validated['cin'] ?? null,
+                'license_expires_at' => $validated['licenseExpiresAt'] ?? null,
             ]);
 
             if (! empty($validated['password'])) {
@@ -257,7 +262,7 @@ class AdminController extends Controller
         return response()->json(['message' => 'User deleted.']);
     }
 
-    public function storeStudent(Request $request): JsonResponse
+    public function storeStudent(Request $request, AuditLogger $auditLogger): JsonResponse
     {
         $schoolId = $this->tenantSchoolId($request);
         $validated = $this->validateStudent($request);
@@ -286,13 +291,24 @@ class AdminController extends Controller
 
         $this->syncParentMemberships($schoolId, [$student->parent_id]);
 
+        if ($student->parent_id) {
+            $auditLogger->log([
+                'school_id' => $schoolId,
+                'auditable' => $student,
+                'action' => 'parent_child_linked',
+                'severity' => 'info',
+                'description' => "School administrator linked parent #{$student->parent_id} to student {$student->full_name}.",
+                'new_values' => ['parent_id' => $student->parent_id],
+            ]);
+        }
+
         return response()->json([
             'message' => 'Student created.',
             'student' => $this->serializeStudent($student->fresh(['parent', 'bus'])),
         ], 201);
     }
 
-    public function updateStudent(Request $request, Student $student): JsonResponse
+    public function updateStudent(Request $request, Student $student, AuditLogger $auditLogger): JsonResponse
     {
         $schoolId = $this->tenantSchoolId($request);
         $validated = $this->validateStudent($request, $student);
@@ -319,6 +335,18 @@ class AdminController extends Controller
         ]);
 
         $this->syncParentMemberships($schoolId, [$previousParentId, $student->parent_id]);
+
+        if ((int) $previousParentId !== (int) $student->parent_id) {
+            $auditLogger->log([
+                'school_id' => $schoolId,
+                'auditable' => $student,
+                'action' => $student->parent_id ? 'parent_child_linked' : 'parent_child_unlinked',
+                'severity' => 'info',
+                'description' => "Updated parent link for student {$student->full_name}.",
+                'old_values' => ['parent_id' => $previousParentId],
+                'new_values' => ['parent_id' => $student->parent_id],
+            ]);
+        }
 
         return response()->json([
             'message' => 'Student updated.',
@@ -509,6 +537,8 @@ class AdminController extends Controller
             'schoolName' => ['nullable', 'string', 'max:255'],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
+            'insuranceExpiresAt' => ['nullable', 'date'],
+            'inspectionExpiresAt' => ['nullable', 'date'],
         ]);
 
         $bus = DB::transaction(function () use ($schoolId, $validated): ?Bus {
@@ -530,6 +560,8 @@ class AdminController extends Controller
                 'school_name' => $validated['schoolName'] ?? 'BusTracker',
                 'latitude_actuelle' => $validated['latitude'] ?? null,
                 'longitude_actuelle' => $validated['longitude'] ?? null,
+                'insurance_expires_at' => $validated['insuranceExpiresAt'] ?? null,
+                'inspection_expires_at' => $validated['inspectionExpiresAt'] ?? null,
                 'trip_status' => 'idle',
             ]);
         });
@@ -565,6 +597,8 @@ class AdminController extends Controller
             ],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
+            'insuranceExpiresAt' => ['nullable', 'date'],
+            'inspectionExpiresAt' => ['nullable', 'date'],
         ]);
 
         $previousDriverId = $bus->driver_id ? (int) $bus->driver_id : null;
@@ -590,6 +624,8 @@ class AdminController extends Controller
                 'capacity' => $nextCapacity,
                 'latitude_actuelle' => $validated['latitude'] ?? null,
                 'longitude_actuelle' => $validated['longitude'] ?? null,
+                'insurance_expires_at' => $validated['insuranceExpiresAt'] ?? null,
+                'inspection_expires_at' => $validated['inspectionExpiresAt'] ?? null,
             ]);
 
             $this->assignDriverToBus($bus, $validated['driverId'] ?? null, $schoolId);
@@ -867,6 +903,7 @@ class AdminController extends Controller
             'role' => $user->role,
             'status' => $user->status,
             'cin' => $user->cin,
+            'licenseExpiresAt' => $user->license_expires_at?->toDateString(),
             'busId' => $user->drivenBus?->id ? (string) $user->drivenBus->id : '',
         ];
     }
@@ -884,6 +921,7 @@ class AdminController extends Controller
             'email' => $user->email,
             'phone' => $user->phone ?? '',
             'cin' => $user->cin ?? '',
+            'licenseExpiresAt' => $user->license_expires_at?->toDateString(),
             'busId' => $user->drivenBus?->id ? (string) $user->drivenBus->id : '',
             'licensePlate' => $user->drivenBus?->plate_number ?? '',
             'status' => $user->status,
@@ -937,6 +975,11 @@ class AdminController extends Controller
     private function serializeBus(Bus $bus): array
     {
         $bus->loadMissing(['driver', 'activeTrip']);
+        $isActive = in_array($bus->trip_status, Trip::ACTIVE_STATUSES, true);
+        $isStale = $isActive && (
+            ! $bus->last_location_received_at
+            || $bus->last_location_received_at->lt(now()->subSeconds(60))
+        );
 
         return [
             'name' => $bus->bus_name,
@@ -948,6 +991,15 @@ class AdminController extends Controller
             'schoolName' => $bus->school_name,
             'tripStatus' => $bus->trip_status,
             'activeTripId' => $bus->activeTrip?->id ? (string) $bus->activeTrip->id : null,
+            'incidentReason' => $bus->activeTrip?->incident_reason,
+            'incidentSeverity' => $bus->activeTrip?->incident_severity,
+            'incidentReportedAt' => $bus->activeTrip?->incident_reported_at?->toISOString(),
+            'insuranceExpiresAt' => $bus->insurance_expires_at?->toDateString(),
+            'inspectionExpiresAt' => $bus->inspection_expires_at?->toDateString(),
+            'driverLicenseExpiresAt' => $bus->driver?->license_expires_at?->toDateString(),
+            'lastLocationCapturedAt' => $bus->last_location_captured_at?->toISOString(),
+            'lastLocationReceivedAt' => $bus->last_location_received_at?->toISOString(),
+            'isLocationStale' => $isStale,
             'location' => ($bus->latitude_actuelle !== null && $bus->longitude_actuelle !== null)
                 ? ['lat' => (float) $bus->latitude_actuelle, 'lng' => (float) $bus->longitude_actuelle]
                 : null,
@@ -1182,6 +1234,44 @@ class AdminController extends Controller
                 ];
             })->all(),
             'recentNotifications' => $recentNotifications,
+        ]);
+    }
+
+    public function auditLogs(Request $request): JsonResponse
+    {
+        $schoolId = $this->tenantSchoolId($request);
+        $perPage = min(50, max(1, (int) $request->integer('per_page', 20)));
+
+        $query = AuditLog::query()
+            ->where('school_id', $schoolId)
+            ->with('user:id,name,email,role')
+            ->latest('id');
+
+        if ($request->filled('severity')) {
+            $query->where('severity', (string) $request->string('severity'));
+        }
+
+        if ($request->filled('action')) {
+            $query->where('action', (string) $request->string('action'));
+        }
+
+        $logs = $query->paginate($perPage);
+
+        return response()->json([
+            'logs' => collect($logs->items())->map(fn (AuditLog $log) => [
+                'id' => (string) $log->id,
+                'action' => $log->action,
+                'severity' => $log->severity,
+                'description' => $log->description,
+                'actorName' => $log->user?->name ?? 'System',
+                'actorRole' => $log->user?->role ?? 'system',
+                'createdAt' => optional($log->created_at)->toIso8601String(),
+            ])->all(),
+            'meta' => [
+                'currentPage' => $logs->currentPage(),
+                'lastPage' => $logs->lastPage(),
+                'total' => $logs->total(),
+            ],
         ]);
     }
 

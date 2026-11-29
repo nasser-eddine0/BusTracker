@@ -12,6 +12,8 @@ class Trip extends Model
 {
     use BelongsToSchool, SoftDeletes;
 
+    public const ACTIVE_STATUSES = ['in_progress', 'delayed', 'emergency'];
+
     protected $fillable = [
         'school_id',
         'bus_id',
@@ -19,6 +21,9 @@ class Trip extends Model
         'type',
         'trip_date',
         'status',
+        'incident_reason',
+        'incident_severity',
+        'incident_reported_at',
         'started_at',
         'completed_at',
     ];
@@ -27,6 +32,7 @@ class Trip extends Model
     {
         return [
             'trip_date' => 'date',
+            'incident_reported_at' => 'datetime',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
         ];

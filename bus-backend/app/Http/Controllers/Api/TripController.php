@@ -9,8 +9,10 @@ use App\Models\Presence;
 use App\Models\Student;
 use App\Models\Trip;
 use App\Services\AdminNotificationRecipients;
+use App\Services\AuditLogger;
 use App\Services\FirebaseService;
 use App\Services\NotificationBroadcaster;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -182,7 +184,7 @@ class TripController extends Controller
             return response()->json(['message' => 'You are not allowed to finalize this trip.'], 403);
         }
 
-        if ($trip->status !== 'in_progress') {
+        if (! in_array($trip->status, Trip::ACTIVE_STATUSES, true)) {
             return response()->json(['message' => 'This trip is not active.'], 409);
         }
 
@@ -329,6 +331,8 @@ class TripController extends Controller
             'latitude' => ['required', 'numeric', 'between:-90,90'],
             'longitude' => ['required', 'numeric', 'between:-180,180'],
             'currentTargetId' => ['nullable', 'integer', $this->tenantExists('students', $schoolId)],
+            'capturedAt' => ['nullable', 'date'],
+            'idempotencyKey' => ['nullable', 'string', 'max:100'],
         ]);
 
         $driver = $request->user();
@@ -337,13 +341,30 @@ class TripController extends Controller
             ->with('bus')
             ->where('id', $validated['tripId'])
             ->where('driver_id', $driver->id)
-            ->where('status', 'in_progress')
+            ->whereIn('status', Trip::ACTIVE_STATUSES)
             ->firstOrFail();
 
-        // Update bus live coordinates
+        if (! empty($validated['idempotencyKey'])) {
+            $dedupKey = "gps_ping:{$trip->id}:".sha1($validated['idempotencyKey']);
+            if (! Cache::add($dedupKey, true, 300)) {
+                return response()->json([
+                    'deduplicated' => true,
+                    'alerts' => [],
+                ]);
+            }
+        }
+
+        $receivedAt = now();
+        $capturedAt = ! empty($validated['capturedAt'])
+            ? Carbon::parse($validated['capturedAt'])->utc()
+            : $receivedAt;
+
+        // Update bus live coordinates & timestamps
         $trip->bus->update([
             'latitude_actuelle' => $validated['latitude'],
             'longitude_actuelle' => $validated['longitude'],
+            'last_location_captured_at' => $capturedAt,
+            'last_location_received_at' => $receivedAt,
         ]);
 
         $this->projectRealtime('trip_location_updated', [
@@ -352,10 +373,13 @@ class TripController extends Controller
             'school_id' => (int) $trip->school_id,
             'latitude' => (float) $validated['latitude'],
             'longitude' => (float) $validated['longitude'],
+            'captured_at' => $capturedAt->toISOString(),
+            'received_at' => $receivedAt->toISOString(),
         ], fn (FirebaseService $firebase) => $firebase->updateTripLocation(
             $trip,
             (float) $validated['latitude'],
-            (float) $validated['longitude']
+            (float) $validated['longitude'],
+            $capturedAt->toISOString()
         ));
 
         $alerts = [];
@@ -414,6 +438,8 @@ class TripController extends Controller
                 return response()->json([
                     'distance' => round($distance),
                     'alerts' => $alerts,
+                    'capturedAt' => $capturedAt->toISOString(),
+                    'receivedAt' => $receivedAt->toISOString(),
                 ]);
             }
         }
@@ -421,6 +447,119 @@ class TripController extends Controller
         return response()->json([
             'distance' => null,
             'alerts' => $alerts,
+            'capturedAt' => $capturedAt->toISOString(),
+            'receivedAt' => $receivedAt->toISOString(),
+        ]);
+    }
+
+    public function reportIncident(
+        Request $request,
+        NotificationBroadcaster $broadcaster,
+        AdminNotificationRecipients $adminRecipients,
+        AuditLogger $auditLogger,
+    ): JsonResponse {
+        $driver = $request->user();
+        $schoolId = (int) $driver->school_id;
+
+        $validated = $request->validate([
+            'tripId' => ['required', 'integer', $this->tenantExists('trips', $schoolId)],
+            'kind' => ['required', Rule::in(['delayed', 'emergency'])],
+            'severity' => ['required', Rule::in(['low', 'medium', 'high'])],
+            'reason' => ['required', 'string', 'max:500'],
+        ]);
+
+        $trip = Trip::query()
+            ->where('school_id', $schoolId)
+            ->with('bus')
+            ->where('id', $validated['tripId'])
+            ->where('driver_id', $driver->id)
+            ->whereIn('status', Trip::ACTIVE_STATUSES)
+            ->firstOrFail();
+
+        $reportedAt = now();
+        $trip->update([
+            'status' => $validated['kind'],
+            'incident_reason' => trim($validated['reason']),
+            'incident_severity' => $validated['severity'],
+            'incident_reported_at' => $reportedAt,
+        ]);
+
+        if ($trip->bus) {
+            $trip->bus->update(['trip_status' => $validated['kind']]);
+        }
+
+        $isEmergency = $validated['kind'] === 'emergency';
+        $title = $isEmergency
+            ? 'Urgence signalée sur le trajet'
+            : 'Retard signalé sur le trajet';
+        $message = sprintf(
+            '%s (%s) : %s',
+            $trip->bus?->bus_name ?? 'Bus',
+            $validated['severity'],
+            trim($validated['reason'])
+        );
+
+        $parentIds = Student::query()
+            ->where('school_id', $schoolId)
+            ->where('bus_id', $trip->bus_id)
+            ->whereNotNull('parent_id')
+            ->pluck('parent_id')
+            ->unique()
+            ->values();
+
+        $parentNotifications = $parentIds->map(fn ($parentId) => [
+            'school_id' => $schoolId,
+            'recipient_user_id' => (int) $parentId,
+            'created_by_user_id' => (int) $driver->id,
+            'trip_id' => (int) $trip->id,
+            'type' => $validated['kind'],
+            'title' => $title,
+            'message' => $message,
+            'date_envoi' => $reportedAt,
+            'payload' => [
+                'trip_id' => (int) $trip->id,
+                'bus_id' => (int) $trip->bus_id,
+                'kind' => $validated['kind'],
+                'severity' => $validated['severity'],
+            ],
+        ])->all();
+
+        $this->createAndBroadcastNotifications($parentNotifications, $broadcaster);
+        $this->createAdminNotifications(
+            $schoolId,
+            (int) $driver->id,
+            $validated['kind'],
+            $title,
+            $message,
+            [
+                'trip_id' => (int) $trip->id,
+                'bus_id' => (int) $trip->bus_id,
+                'kind' => $validated['kind'],
+                'severity' => $validated['severity'],
+            ],
+            $broadcaster,
+            $adminRecipients
+        );
+
+        $auditLogger->log([
+            'school_id' => $schoolId,
+            'user_id' => $driver->id,
+            'auditable' => $trip,
+            'action' => 'trip_incident_reported',
+            'severity' => $isEmergency ? 'critical' : 'warning',
+            'description' => sprintf('Driver reported %s (%s): %s', $validated['kind'], $validated['severity'], trim($validated['reason'])),
+            'new_values' => [
+                'kind' => $validated['kind'],
+                'severity' => $validated['severity'],
+                'reason' => trim($validated['reason']),
+            ],
+        ]);
+
+        return response()->json([
+            'status' => $trip->status,
+            'incidentSeverity' => $trip->incident_severity,
+            'incidentReason' => $trip->incident_reason,
+            'incidentReportedAt' => $reportedAt->toISOString(),
         ]);
     }
 
@@ -439,7 +578,7 @@ class TripController extends Controller
             ->with('bus')
             ->where('id', $validated['tripId'])
             ->where('driver_id', $driver->id)
-            ->where('status', 'in_progress')
+            ->whereIn('status', Trip::ACTIVE_STATUSES)
             ->firstOrFail();
 
         $student = Student::query()

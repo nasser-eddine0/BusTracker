@@ -22,7 +22,7 @@ import PanelCard from "../components/ui/PanelCard";
 import SectionHeader from "../components/ui/SectionHeader";
 import api from "../api/axios";
 import { useAuth } from "../context/AuthContextObject";
-import { useLanguage, LangSwitcher } from "../i18n";
+import { useLanguage } from "../i18n";
 import SuperAdminAccount from "./SuperAdminAccount";
 
 const emptySchoolForm = {
@@ -49,13 +49,13 @@ const emptyAuditFilters = {
 };
 
 const navItemsConfig = [
-  { id: "dashboard", icon: FiGrid, fr: "Tableau de bord", ar: "لوحة التحكم" },
-  { id: "schools", icon: FiActivity, fr: "Écoles", ar: "المدارس" },
-  { id: "billing", icon: FiCreditCard, fr: "Facturation", ar: "الفوترة والاشتراكات" },
-  { id: "audit", icon: FiFileText, fr: "Journaux d'audit", ar: "سجل التدقيق" },
-  { id: "users", icon: FiUsers, fr: "Administrateurs", ar: "المدراء والحسابات" },
-  { id: "security", icon: FiShield, fr: "Sécurité & 2FA", ar: "الأمان والمصادقة الثنائية" },
-  { id: "settings", icon: FiSettings, fr: "Paramètres", ar: "الإعدادات" },
+  { id: "dashboard", icon: FiGrid, en: "Dashboard", fr: "Tableau de bord", ar: "لوحة التحكم" },
+  { id: "schools", icon: FiActivity, en: "Schools", fr: "Écoles", ar: "المدارس" },
+  { id: "billing", icon: FiCreditCard, en: "Billing", fr: "Facturation", ar: "الفوترة والاشتراكات" },
+  { id: "audit", icon: FiFileText, en: "Audit Logs", fr: "Journaux d'audit", ar: "سجل التدقيق" },
+  { id: "users", icon: FiUsers, en: "Users", fr: "Administrateurs", ar: "المدراء والحسابات" },
+  { id: "security", icon: FiShield, en: "Security", fr: "Sécurité & 2FA", ar: "الأمان والمصادقة الثنائية" },
+  { id: "settings", icon: FiSettings, en: "Settings", fr: "Paramètres", ar: "الإعدادات" },
 ];
 
 function normalizeSchool(school) {
@@ -97,10 +97,10 @@ function StatCard({ label, value, helper }) {
 function SuperAdminDashboard() {
   const { signOut, user } = useAuth();
   const { lang, setLang } = useLanguage();
-  const isAr = lang === "ar";
+  const [consoleLang, setConsoleLang] = useState(null);
   const navItems = useMemo(
-    () => navItemsConfig.map((item) => ({ ...item, label: isAr ? item.ar : item.fr })),
-    [isAr]
+    () => navItemsConfig.map((item) => ({ ...item, label: item[consoleLang] || item.en })),
+    [consoleLang]
   );
   const auditRequest = useRef(0);
   const pendingWrites = useRef(new Set());
@@ -851,7 +851,9 @@ function SuperAdminDashboard() {
     <section className="max-w-xl space-y-6">
       <SuperAdminAccount key="settings" onSaved={(account) => setAccountName(account.name)} />
       <label className="block">
-        <span className="text-sm font-semibold text-muted">{isAr ? "لغة التطبيق" : "Langue de l'application"}</span>
+        <span className="text-sm font-semibold text-muted">
+          {consoleLang === "ar" ? "لغة التطبيق" : consoleLang === "fr" ? "Langue de l'application" : "Application language"}
+        </span>
         <select className="app-input mt-1" value={lang} onChange={(event) => setLang(event.target.value)}>
           <option value="fr">Français</option>
           <option value="ar">العربية</option>
@@ -860,7 +862,7 @@ function SuperAdminDashboard() {
     </section>
   );
 
-  const viewTitle = navItems.find((item) => item.id === activeView)?.label || (isAr ? "لوحة التحكم" : "Tableau de bord");
+  const viewTitle = navItems.find((item) => item.id === activeView)?.label || "Dashboard";
 
   return (
     <main className="min-h-screen bg-page text-main lg:grid lg:grid-cols-[280px_1fr]">
@@ -904,17 +906,33 @@ function SuperAdminDashboard() {
           <div className="flex flex-col gap-4 px-4 py-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.22em] text-muted">
-                {isAr ? "وحدة تحكم المنصة" : "Console Plateforme"}
+                {consoleLang === "ar" ? "وحدة تحكم المنصة" : consoleLang === "fr" ? "Console Plateforme" : "Platform Console"}
               </p>
               <h2 className="mt-1 text-3xl font-extrabold tracking-tight text-main">{viewTitle}</h2>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <LangSwitcher />
+              <div className="inline-flex items-center rounded-full border border-line bg-card-soft p-1 text-xs font-bold">
+                {["fr", "ar"].map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => {
+                      setConsoleLang(code);
+                      setLang(code);
+                    }}
+                    className={`rounded-full px-2.5 py-1 uppercase transition ${
+                      consoleLang === code ? "bg-white text-main shadow-sm" : "text-muted hover:text-main"
+                    }`}
+                  >
+                    {code}
+                  </button>
+                ))}
+              </div>
               <span className="rounded-full border border-line bg-card-soft px-4 py-2 text-sm font-bold text-main">
                 {accountName || user?.name || "Super Admin"}
               </span>
               <button type="button" onClick={signOut} className="rounded-full border border-line bg-white px-4 py-2 text-sm font-bold text-muted hover:bg-rose-50 hover:text-rose-600">
-                {isAr ? "تسجيل الخروج" : "Déconnexion"}
+                {consoleLang === "ar" ? "تسجيل الخروج" : consoleLang === "fr" ? "Déconnexion" : "Sign out"}
               </button>
             </div>
           </div>

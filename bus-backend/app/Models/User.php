@@ -28,6 +28,7 @@ class User extends Authenticatable implements MustVerifyEmail
         'phone',
         'status',
         'cin',
+        'license_expires_at',
     ];
 
     protected $hidden = [
@@ -43,6 +44,7 @@ class User extends Authenticatable implements MustVerifyEmail
             'password' => 'hashed',
             'two_factor_enabled' => 'boolean',
             'two_factor_secret' => 'encrypted',
+            'license_expires_at' => 'date',
         ];
     }
 

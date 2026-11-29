@@ -82,6 +82,8 @@ function FleetPage({ buses, drivers, students, onRefresh, setBootstrap }) {
         plateNumber: form.plateNumber.trim(),
         capacity: Number(form.capacity || 24),
         driverId: form.driverId ? Number(form.driverId) : null,
+        insuranceExpiresAt: form.insuranceExpiresAt || null,
+        inspectionExpiresAt: form.inspectionExpiresAt || null,
       };
 
       if (editingBus) {
@@ -157,6 +159,21 @@ function FleetPage({ buses, drivers, students, onRefresh, setBootstrap }) {
                       <span>{bus.plateNumber}</span>
                       <span>{students.filter((student) => student.busId === bus.id).length}/{bus.capacity} {t("seats")}</span>
                       <span>{bus.driverName || t("withoutDriver")}</span>
+                      {bus.isLocationStale ? (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">
+                          GPS Stale
+                        </span>
+                      ) : null}
+                      {bus.insuranceExpiresAt && new Date(bus.insuranceExpiresAt).getTime() < Date.now() ? (
+                        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-700">
+                          ⚠️ Assurance expirée
+                        </span>
+                      ) : null}
+                      {bus.inspectionExpiresAt && new Date(bus.inspectionExpiresAt).getTime() < Date.now() ? (
+                        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-700">
+                          ⚠️ Visite expirée
+                        </span>
+                      ) : null}
                     </div>
                   </div>
                 </div>
@@ -171,6 +188,8 @@ function FleetPage({ buses, drivers, students, onRefresh, setBootstrap }) {
                         plateNumber: bus.plateNumber || "",
                         capacity: String(bus.capacity || 24),
                         driverId: drivers.find((driver) => driver.busId === bus.id)?.id || "",
+                        insuranceExpiresAt: bus.insuranceExpiresAt || "",
+                        inspectionExpiresAt: bus.inspectionExpiresAt || "",
                       });
                       setShowForm(true);
                     }}

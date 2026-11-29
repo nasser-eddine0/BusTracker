@@ -12,6 +12,26 @@ const STATUS_BADGE = {
   dropped: { label: "dropped", bg: "bg-accent-soft", text: "text-accent", icon: HiCheckCircle },
 };
 
+function getExpiryWarnings(bus) {
+  if (!bus) return [];
+  const warnings = [];
+  const now = Date.now();
+  const soonMs = 30 * 24 * 60 * 60 * 1000;
+  const checks = [
+    { key: "driverLicenseExpiresAt", label: "Permis de conduire" },
+    { key: "insuranceExpiresAt", label: "Assurance bus" },
+    { key: "inspectionExpiresAt", label: "Visite technique" },
+  ];
+  for (const item of checks) {
+    const val = bus[item.key];
+    if (!val) continue;
+    const diff = new Date(val).getTime() - now;
+    if (diff < 0) warnings.push(`${item.label} expiré(e) (${val})`);
+    else if (diff <= soonMs) warnings.push(`${item.label} expire bientôt (${val})`);
+  }
+  return warnings;
+}
+
 function TripView({
   t,
   busLive,
@@ -28,18 +48,45 @@ function TripView({
   handleStudentAction,
   handleSelectStudent,
   handleNudgeParent,
+  handleReportIncident,
   distanceToTarget,
   statusText,
   bus,
 }) {
   // showMap toggles between student list view and map view for the current target
   const [showMap, setShowMap] = useState(false);
+  const [incidentOpen, setIncidentOpen] = useState(false);
+  const [incidentKind, setIncidentKind] = useState("delayed");
+  const [incidentSeverity, setIncidentSeverity] = useState("medium");
+  const [incidentReason, setIncidentReason] = useState("");
+  const expiryWarnings = getExpiryWarnings(bus);
+
+  const submitIncident = async (event) => {
+    event.preventDefault();
+    if (!handleReportIncident) return;
+    const ok = await handleReportIncident({
+      kind: incidentKind,
+      severity: incidentSeverity,
+      reason: incidentReason,
+    });
+    if (ok) {
+      setIncidentReason("");
+      setIncidentOpen(false);
+    }
+  };
 
   /* ── Phase 1: Pre-trip — "Ready to start" screen ── */
   if (!tripStarted) {
     return (
       <div className="grid min-h-[calc(100vh-120px)] place-items-center">
         <div className="w-full max-w-md rounded-[28px] border border-line bg-white p-7 text-center shadow-[var(--shadow-panel)]">
+          {expiryWarnings.length > 0 ? (
+            <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-xs font-semibold text-amber-800">
+              {expiryWarnings.map((w) => (
+                <p key={w}>⚠️ {w}</p>
+              ))}
+            </div>
+          ) : null}
           <div className="mx-auto grid h-20 w-20 place-items-center rounded-3xl bg-accent-soft">
             <HiHome className="text-3xl text-accent" />
           </div>
@@ -184,7 +231,7 @@ function TripView({
             })}
           </div>
 
-          <div className="mt-4">
+          <div className="mt-4 space-y-2">
             <button
               type="button"
               onClick={() => setShowMap(true)}
@@ -193,6 +240,54 @@ function TripView({
             >
               {t("goToStudent") || "Go"} → {currentStudent?.name || ""}
             </button>
+
+            <button
+              type="button"
+              onClick={() => setIncidentOpen((prev) => !prev)}
+              disabled={tripBusy}
+              className="h-11 w-full rounded-[16px] border border-amber-300 bg-amber-50 text-xs font-bold text-amber-800 transition hover:bg-amber-100 disabled:opacity-60"
+            >
+              ⚠️ {t("reportIncident") || "Signaler retard / incident"}
+            </button>
+
+            {incidentOpen ? (
+              <form onSubmit={submitIncident} className="space-y-3 rounded-[18px] border border-amber-200 bg-amber-50/60 p-4 text-left">
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={incidentKind}
+                    onChange={(e) => setIncidentKind(e.target.value)}
+                    className="rounded-xl border border-line bg-white px-3 py-2 text-xs font-semibold text-main"
+                  >
+                    <option value="delayed">Retard (Delayed)</option>
+                    <option value="emergency">Urgence (Emergency)</option>
+                  </select>
+                  <select
+                    value={incidentSeverity}
+                    onChange={(e) => setIncidentSeverity(e.target.value)}
+                    className="rounded-xl border border-line bg-white px-3 py-2 text-xs font-semibold text-main"
+                  >
+                    <option value="low">Faible (Low)</option>
+                    <option value="medium">Moyen (Medium)</option>
+                    <option value="high">Critique (High)</option>
+                  </select>
+                </div>
+                <textarea
+                  rows={2}
+                  required
+                  value={incidentReason}
+                  onChange={(e) => setIncidentReason(e.target.value)}
+                  placeholder="Raison du retard ou de l'incident..."
+                  className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs text-main"
+                />
+                <button
+                  type="submit"
+                  disabled={tripBusy || !incidentReason.trim()}
+                  className="h-10 w-full rounded-xl bg-amber-500 text-xs font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-60"
+                >
+                  Envoyer l&apos;alerte aux parents et à l&apos;école
+                </button>
+              </form>
+            ) : null}
           </div>
         </div>
       ) : (

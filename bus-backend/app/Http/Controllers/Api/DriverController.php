@@ -99,7 +99,7 @@ class DriverController extends Controller
         $trip = Trip::query()
             ->where('school_id', $schoolId)
             ->where('bus_id', $bus->id)
-            ->where('status', 'in_progress')
+            ->whereIn('status', Trip::ACTIVE_STATUSES)
             ->whereDate('trip_date', now()->toDateString())
             ->latest('id')
             ->first();
@@ -267,6 +267,14 @@ class DriverController extends Controller
             'driverName' => $bus->driver?->name ?? '',
             'tripStatus' => $bus->trip_status,
             'activeTripId' => $bus->activeTrip?->id ? (string) $bus->activeTrip->id : null,
+            'incidentReason' => $bus->activeTrip?->incident_reason,
+            'incidentSeverity' => $bus->activeTrip?->incident_severity,
+            'incidentReportedAt' => $bus->activeTrip?->incident_reported_at?->toISOString(),
+            'insuranceExpiresAt' => $bus->insurance_expires_at?->toDateString(),
+            'inspectionExpiresAt' => $bus->inspection_expires_at?->toDateString(),
+            'driverLicenseExpiresAt' => $bus->driver?->license_expires_at?->toDateString(),
+            'lastLocationCapturedAt' => $bus->last_location_captured_at?->toISOString(),
+            'lastLocationReceivedAt' => $bus->last_location_received_at?->toISOString(),
             'location' => ($bus->latitude_actuelle !== null && $bus->longitude_actuelle !== null)
                 ? ['lat' => (float) $bus->latitude_actuelle, 'lng' => (float) $bus->longitude_actuelle]
                 : null,

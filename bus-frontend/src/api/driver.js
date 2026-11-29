@@ -34,11 +34,26 @@ export async function updateDriverStudentStatus(studentId, payload) {
 }
 
 export async function pingDriverLocation(tripId, latitude, longitude, currentTargetId) {
+  const capturedAt = new Date().toISOString();
+  const idempotencyKey = `${tripId}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const response = await api.post("/driver/trip/ping-location", {
     tripId: Number(tripId),
     latitude,
     longitude,
     currentTargetId: currentTargetId ? Number(currentTargetId) : null,
+    capturedAt,
+    idempotencyKey,
+  });
+
+  return response.data;
+}
+
+export async function reportDriverIncident(tripId, payload) {
+  const response = await api.post("/driver/trip/report-incident", {
+    tripId: Number(tripId),
+    kind: payload.kind,
+    severity: payload.severity,
+    reason: payload.reason,
   });
 
   return response.data;

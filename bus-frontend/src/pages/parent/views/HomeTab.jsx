@@ -22,6 +22,17 @@ function HomeTab({
 }) {
   return (
     <div className="space-y-4">
+      {busWithLiveLocation?.incidentReason && (busWithLiveLocation?.tripStatus === "delayed" || busWithLiveLocation?.tripStatus === "emergency") ? (
+        <div className={`rounded-[20px] border px-4 py-3 text-sm font-bold ${
+          busWithLiveLocation.tripStatus === "emergency"
+            ? "border-rose-200 bg-rose-50 text-rose-700"
+            : "border-amber-200 bg-amber-50 text-amber-800"
+        }`}>
+          {busWithLiveLocation.tripStatus === "emergency" ? "🚨 " : "⏱️ "}
+          {busWithLiveLocation.incidentReason}
+        </div>
+      ) : null}
+
       <div className={`relative overflow-hidden rounded-[24px] ${statusConfig.color} p-5 shadow-lg`}>
         {statusConfig.pulse ? <div className="absolute right-4 top-4 h-3 w-3 animate-ping rounded-full bg-white/60" /> : null}
         <div className="flex items-center gap-3">

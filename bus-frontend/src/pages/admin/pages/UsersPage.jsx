@@ -53,6 +53,7 @@ function UsersPage({ drivers, parents, buses, onRefresh, setBootstrap }) {
       password: "",
       status: user.status || "active",
       cin: user.cin || "",
+      licenseExpiresAt: user.licenseExpiresAt || "",
       busId: user.busId || "",
     });
   };
@@ -70,6 +71,7 @@ function UsersPage({ drivers, parents, buses, onRefresh, setBootstrap }) {
           password: form.password.trim() || undefined,
           status: form.status,
           cin: form.cin.trim(),
+          licenseExpiresAt: activeRole === "driver" ? (form.licenseExpiresAt || null) : null,
           busId: form.busId ? Number(form.busId) : null,
         });
         toast.success(t("accountUpdated"));
@@ -82,6 +84,7 @@ function UsersPage({ drivers, parents, buses, onRefresh, setBootstrap }) {
           password: form.password.trim(),
           status: form.status,
           cin: form.cin.trim(),
+          licenseExpiresAt: activeRole === "driver" ? (form.licenseExpiresAt || null) : null,
           busId: form.busId ? Number(form.busId) : null,
         });
         toast.success(t("accountCreatedMsg"));
@@ -306,6 +309,9 @@ function UsersPage({ drivers, parents, buses, onRefresh, setBootstrap }) {
                   <p className="mt-1 text-sm text-muted">
                     {user.email} - {user.phone || t("phone")}
                     {user.cin ? ` - ${user.cin}` : ""}
+                    {user.licenseExpiresAt && new Date(user.licenseExpiresAt).getTime() < Date.now()
+                      ? " • ⚠️ Permis expiré"
+                      : ""}
                   </p>
                 </div>
               </div>

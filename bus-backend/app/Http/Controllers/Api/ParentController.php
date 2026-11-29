@@ -9,6 +9,7 @@ use App\Models\Presence;
 use App\Models\Student;
 use App\Models\Trip;
 use App\Services\AdminNotificationRecipients;
+use App\Services\AuditLogger;
 use App\Services\FirebaseMembershipSynchronizer;
 use App\Services\FirebaseService;
 use App\Services\NotificationBroadcaster;
@@ -42,7 +43,7 @@ class ParentController extends Controller
         ]);
     }
 
-    public function linkChild(Request $request): JsonResponse
+    public function linkChild(Request $request, AuditLogger $auditLogger): JsonResponse
     {
         $parent = $request->user();
 
@@ -105,6 +106,19 @@ class ParentController extends Controller
 
         app(FirebaseMembershipSynchronizer::class)->enqueue($parent->fresh());
 
+        $auditLogger->log([
+            'school_id' => $student->school_id,
+            'user_id' => $parent->id,
+            'auditable' => $student,
+            'action' => 'parent_child_linked_self',
+            'severity' => 'info',
+            'description' => "Parent linked child {$student->full_name} via registration code.",
+            'new_values' => [
+                'parent_id' => $parent->id,
+                'student_id' => $student->id,
+            ],
+        ]);
+
         return response()->json([
             'message' => 'Child linked successfully.',
             'student' => $this->serializeStudent($student->fresh(['bus', 'parent'])),
@@ -161,7 +175,7 @@ class ParentController extends Controller
         $trip = Trip::query()
             ->where('school_id', $schoolId)
             ->where('bus_id', $student->bus_id)
-            ->where('status', 'in_progress')
+            ->whereIn('status', Trip::ACTIVE_STATUSES)
             ->whereDate('trip_date', now()->toDateString())
             ->latest('id')
             ->first();
@@ -232,7 +246,7 @@ class ParentController extends Controller
         $trip = Trip::query()
             ->where('school_id', $schoolId)
             ->where('bus_id', $student->bus_id)
-            ->where('status', 'in_progress')
+            ->whereIn('status', Trip::ACTIVE_STATUSES)
             ->whereDate('trip_date', now()->toDateString())
             ->latest('id')
             ->first();
@@ -377,6 +391,11 @@ class ParentController extends Controller
     private function serializeBus(Bus $bus): array
     {
         $latestTrip = $bus->trips()->latest('trip_date')->latest('id')->first();
+        $isActive = in_array($bus->trip_status, Trip::ACTIVE_STATUSES, true);
+        $isStale = $isActive && (
+            ! $bus->last_location_received_at
+            || $bus->last_location_received_at->lt(now()->subSeconds(60))
+        );
 
         return [
             'id' => (string) $bus->id,
@@ -387,6 +406,12 @@ class ParentController extends Controller
             'tripStatus' => $bus->trip_status,
             'activeTripId' => $bus->activeTrip?->id ? (string) $bus->activeTrip->id : null,
             'latestTripType' => $latestTrip?->type,
+            'incidentReason' => $bus->activeTrip?->incident_reason,
+            'incidentSeverity' => $bus->activeTrip?->incident_severity,
+            'incidentReportedAt' => $bus->activeTrip?->incident_reported_at?->toISOString(),
+            'lastLocationCapturedAt' => $bus->last_location_captured_at?->toISOString(),
+            'lastLocationReceivedAt' => $bus->last_location_received_at?->toISOString(),
+            'isLocationStale' => $isStale,
             'location' => ($bus->latitude_actuelle !== null && $bus->longitude_actuelle !== null)
                 ? ['lat' => (float) $bus->latitude_actuelle, 'lng' => (float) $bus->longitude_actuelle]
                 : null,

@@ -109,15 +109,19 @@ class FirebaseService
         });
     }
 
-    public function updateTripLocation(Trip $trip, float $latitude, float $longitude): void
+    public function updateTripLocation(Trip $trip, float $latitude, float $longitude, ?string $capturedAt = null): void
     {
+        $receivedAt = now()->toISOString();
+
         $this->runWithRetry(fn () => $this->database->getReference("active_trips/{$trip->school_id}/{$trip->id}")->update([
             'live_location' => [
                 'lat' => $latitude,
                 'lng' => $longitude,
-                'updated_at' => now()->toISOString(),
+                'captured_at' => $capturedAt ?? $receivedAt,
+                'received_at' => $receivedAt,
+                'updated_at' => $receivedAt,
             ],
-            'updated_at' => now()->toISOString(),
+            'updated_at' => $receivedAt,
         ]));
     }
 

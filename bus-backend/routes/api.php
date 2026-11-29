@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\ChatController;
 use App\Http\Controllers\Api\DriverController;
 use App\Http\Controllers\Api\ParentController;
 use App\Http\Controllers\Api\SchoolAdmin\BillingController;
+use App\Http\Controllers\Api\SchoolAdmin\SecurityController as SchoolAdminSecurityController;
 use App\Http\Controllers\Api\StripeWebhookController;
 use App\Http\Controllers\Api\SuperAdmin\AuditLogController;
 use App\Http\Controllers\Api\SuperAdmin\AccountController;
@@ -74,6 +75,11 @@ Route::middleware(['auth:sanctum', 'school.owner'])->group(function () {
         Route::get('/school-settings', [AdminController::class, 'schoolSettings']);
         Route::put('/school-settings', [AdminController::class, 'updateSchoolSettings']);
         Route::get('/reports', [AdminController::class, 'reports']);
+        Route::get('/audit-logs', [AdminController::class, 'auditLogs']);
+        Route::get('/security/2fa', [SchoolAdminSecurityController::class, 'status']);
+        Route::post('/security/2fa/setup', [SchoolAdminSecurityController::class, 'setupTwoFactor']);
+        Route::post('/security/2fa/confirm', [SchoolAdminSecurityController::class, 'confirmTwoFactor']);
+        Route::post('/security/2fa/disable', [SchoolAdminSecurityController::class, 'disableTwoFactor']);
 
         Route::post('/users/bulk-delete', [AdminController::class, 'bulkDestroyUsers']);
 
@@ -95,6 +101,7 @@ Route::middleware(['auth:sanctum', 'school.owner'])->group(function () {
         Route::get('/dashboard', [DriverController::class, 'dashboard']);
         Route::post('/trip/start', [TripController::class, 'start']);
         Route::post('/trip/nudge-parent', [TripController::class, 'nudgeParent']);
+        Route::post('/trip/report-incident', [TripController::class, 'reportIncident']);
         Route::post('/students/{student}/status', [DriverController::class, 'updateStudentStatus']);
         Route::get('/notifications', [DriverController::class, 'notifications']);
         Route::post('/notifications/mark-read', [DriverController::class, 'markNotificationsRead']);

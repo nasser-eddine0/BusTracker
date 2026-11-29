@@ -48,6 +48,15 @@ function AdminUserForm({ role, form, setForm, onSubmit, submitLabel, isSaving, b
               </option>
             ))}
           </select>
+          <label className="block text-xs font-bold text-muted md:col-span-2">
+            Expiration permis de conduire
+            <input
+              className="app-input mt-1"
+              type="date"
+              value={form.licenseExpiresAt || ""}
+              onChange={(event) => setForm((current) => ({ ...current, licenseExpiresAt: event.target.value }))}
+            />
+          </label>
         </div>
       ) : null}
       <div className="grid gap-4 md:grid-cols-2">

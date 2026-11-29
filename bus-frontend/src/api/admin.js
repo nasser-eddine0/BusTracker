@@ -122,3 +122,28 @@ export async function fetchAdminReports() {
   const response = await api.get("/admin/reports");
   return response.data;
 }
+
+export async function fetchSchoolAuditLogs(params = {}) {
+  const response = await api.get("/admin/audit-logs", { params });
+  return response.data;
+}
+
+export async function fetchSchoolAdmin2faStatus() {
+  const response = await api.get("/admin/security/2fa");
+  return response.data;
+}
+
+export async function setupSchoolAdmin2fa() {
+  const response = await api.post("/admin/security/2fa/setup");
+  return response.data;
+}
+
+export async function confirmSchoolAdmin2fa(code) {
+  const response = await api.post("/admin/security/2fa/confirm", { code });
+  return response.data;
+}
+
+export async function disableSchoolAdmin2fa(payload) {
+  const response = await api.post("/admin/security/2fa/disable", payload);
+  return response.data;
+}
