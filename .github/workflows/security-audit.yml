@@ -26,7 +26,7 @@ jobs:
           node-version: '20'
 
       - name: Audit PHP dependencies
-        run: composer audit --working-dir=bus-backend --no-interaction
+        run: composer audit --working-dir=bus-backend --locked --no-interaction
 
       - name: Audit Frontend dependencies (high/critical)
-        run: npm audit --prefix bus-frontend --audit-level=high
+        run: npm audit --prefix bus-frontend --package-lock-only --audit-level=high
