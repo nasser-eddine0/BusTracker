@@ -3,15 +3,25 @@ import { Component } from "react";
 class ErrorBoundary extends Component {
   constructor(props) {
     super(props);
-    this.state = { hasError: false };
+    this.state = { hasError: false, errorMessage: "" };
   }
 
-  static getDerivedStateFromError() {
-    return { hasError: true };
+  static getDerivedStateFromError(error) {
+    return { hasError: true, errorMessage: error?.message || "" };
   }
 
   componentDidCatch(error, info) {
     console.error("Application crash captured by ErrorBoundary", error, info);
+    const msg = String(error?.message || "");
+    const isChunkError =
+      msg.includes("Failed to fetch dynamically imported module") ||
+      msg.includes("Importing a module script failed") ||
+      msg.includes("Loading chunk");
+
+    if (isChunkError && !sessionStorage.getItem("bustracker_chunk_reload")) {
+      sessionStorage.setItem("bustracker_chunk_reload", "1");
+      window.location.reload();
+    }
   }
 
   render() {
@@ -27,6 +37,11 @@ class ErrorBoundary extends Component {
           <p className="mt-3 text-sm leading-6 text-muted">
             The app recovered from a crash. Refresh the page or return to the dashboard.
           </p>
+          {this.state.errorMessage ? (
+            <p className="mt-2 rounded-xl bg-slate-100 px-3 py-2 text-xs text-muted">
+              {this.state.errorMessage}
+            </p>
+          ) : null}
           <button
             type="button"
             onClick={() => window.location.assign("/")}
