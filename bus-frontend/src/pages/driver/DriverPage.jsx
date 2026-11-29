@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useLocation, useNavigate } from "react-router-dom";
+import { HiBell, HiMap, HiTruck, HiUser, HiUsers } from "react-icons/hi2";
 import toast from "react-hot-toast";
-import Sidebar from "../../components/ui/Sidebar";
 import { confirmDriverHandover, finalizeDriverTrip, fetchDriverDashboard, fetchDriverNotifications, startDriverTrip, updateDriverStudentStatus, pingDriverLocation, nudgeParent, reportDriverIncident, requestDriverBackup, markDriverNotificationsRead } from "../../api/driver";
 import { useAuth } from "../../context/AuthContextObject";
 import { useActiveTripById, useRealtime } from "../../context/useRealtime";
 import useNotificationSocket from "../../hooks/useNotificationSocket";
 import { useLanguage } from "../../i18n";
-import { buildDriverNavigation } from "./constants";
 import DriverHeader from "./components/DriverHeader";
 import MapView from "./views/MapView";
 import NotificationsView from "./views/NotificationsView";
 import ProfileView from "./views/ProfileView";
+import StudentsView from "./views/StudentsView";
 import TripView from "./views/TripView";
-import { normalizeStudentStatus } from "./utils";
+import { normalizeStudentStatus, playAlertChime } from "./utils";
 
 const MotionDiv = motion.div;
 
@@ -22,9 +22,10 @@ function DriverPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, schoolId, signOut } = useAuth();
-  const { t } = useLanguage();
-  const driverNavigation = useMemo(() => buildDriverNavigation(t), [t]);
+  const { t, lang } = useLanguage();
+  const isAr = lang === "ar";
   const { busLocations: liveLocations } = useRealtime();
+  const [school, setSchool] = useState({ name: "", phone: "" });
   const [bus, setBus] = useState(null);
   const [pendingHandover, setPendingHandover] = useState(null);
   const [studentsMap, setStudentsMap] = useState({});
@@ -34,6 +35,8 @@ function DriverPage() {
   const [tripCompleted, setTripCompleted] = useState(false);
   const [tripBusy, setTripBusy] = useState(false);
   const [statusStage, setStatusStage] = useState("heading");
+  const [soundEnabled, setSoundEnabled] = useState(() => localStorage.getItem("driver_sound_enabled") !== "false");
+  const [navProvider, setNavProvider] = useState(() => localStorage.getItem("driver_nav_provider") || "waze");
   const activeTripState = useActiveTripById(activeTripId);
 
   const applyNotificationStatus = useCallback((notification) => {
@@ -63,6 +66,7 @@ function DriverPage() {
     try {
       const data = await fetchDriverDashboard();
       const isInProgress = ["in_progress", "delayed", "emergency"].includes(data.bus?.tripStatus) && Boolean(data.bus?.activeTripId);
+      setSchool(data.school || { name: "", phone: "" });
       setBus(data.bus || null);
       setPendingHandover(data.pendingHandover || null);
       setStudentsMap(data.students || {});
@@ -89,12 +93,15 @@ function DriverPage() {
     enabled: Boolean(user),
     onNotification: useCallback((notification) => {
       applyNotificationStatus(notification);
+      if (soundEnabled && ["child_ready", "absence_declared"].includes(notification?.type)) {
+        playAlertChime();
+      }
       setDriverEvents((current) => [
-        { id: notification.id, title: notification.title, helper: notification.message, read: false, createdAt: notification.createdAt || new Date().toISOString() },
+        { id: notification.id, type: notification.type, title: notification.title, helper: notification.message, read: false, createdAt: notification.createdAt || new Date().toISOString() },
         ...current,
       ].slice(0, 20));
       if (notification.message) toast(notification.message);
-    }, [applyNotificationStatus]),
+    }, [applyNotificationStatus, soundEnabled]),
   });
 
   const unreadDriverCount = useMemo(
@@ -145,6 +152,7 @@ function DriverPage() {
         id,
         name: student.name || id,
         address: student.address || t("addressNotDefined"),
+        parentPhone: student.parentPhone || "",
         status: normalizeStudentStatus(activeTripState?.live_attendance?.[String(id)]?.status || student.status),
         homeLocation: student.homeLocation || null,
       })),
@@ -247,6 +255,7 @@ function DriverPage() {
     const pathname = location.pathname.toLowerCase();
     if (pathname.endsWith("/profile")) return "profile";
     if (pathname.endsWith("/map")) return "map";
+    if (pathname.endsWith("/students")) return "students";
     if (pathname.endsWith("/notifications")) return "notifications";
     return "trip";
   }, [location.pathname]);
@@ -402,14 +411,67 @@ function DriverPage() {
     navigate("/signin", { replace: true });
   };
 
+  const handleToggleSound = () => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      localStorage.setItem("driver_sound_enabled", String(next));
+      return next;
+    });
+  };
+
+  const handleChangeNavProvider = (provider) => {
+    setNavProvider(provider);
+    localStorage.setItem("driver_nav_provider", provider);
+  };
+
+  const navTabs = [
+    { id: "trip", to: "/driver/trip", label: isAr ? "الرحلة" : "Trajet", icon: HiTruck },
+    { id: "map", to: "/driver/map", label: isAr ? "الخريطة" : "Carte", icon: HiMap },
+    { id: "students", to: "/driver/students", label: isAr ? "التلاميذ" : "Élèves", icon: HiUsers },
+    { id: "notifications", to: "/driver/notifications", label: isAr ? "التنبيهات" : "Alertes", icon: HiBell, badge: unreadDriverCount },
+    { id: "profile", to: "/driver/profile", label: isAr ? "الحساب" : "Profil", icon: HiUser },
+  ];
+
   const renderView = () => {
     switch (activeView) {
       case "profile":
-        return <ProfileView t={t} user={user} busLive={busLive} routeStudents={routeStudents} tripStarted={tripStarted} tripCompleted={tripCompleted} mountedCount={mountedCount} absentCount={absentCount} />;
+        return (
+          <ProfileView
+            t={t} user={user} busLive={busLive} routeStudents={routeStudents}
+            mountedCount={mountedCount} absentCount={absentCount} waitingCount={waitingCount}
+            school={school} onLogout={handleLogout}
+            soundEnabled={soundEnabled} onToggleSound={handleToggleSound}
+            navProvider={navProvider} onChangeNavProvider={handleChangeNavProvider}
+          />
+        );
       case "notifications":
-        return <NotificationsView t={t} driverEvents={driverEvents} onMarkRead={handleMarkDriverRead} />;
+        return (
+          <NotificationsView
+            t={t} driverEvents={driverEvents} onMarkRead={handleMarkDriverRead}
+            soundEnabled={soundEnabled} onToggleSound={handleToggleSound}
+            onOpenMap={() => navigate("/driver/map")}
+          />
+        );
+      case "students":
+        return (
+          <StudentsView
+            routeStudents={routeStudents}
+            busLive={busLive}
+            currentStudent={currentStudent}
+            onSelectNextStudent={(studentId) => {
+              handleSelectStudent(studentId);
+              navigate("/driver/trip");
+            }}
+          />
+        );
       case "map":
-        return <MapView t={t} tripStarted={tripStarted} statusText={statusText} currentStudent={currentStudent} routeStudents={routeStudents} busLive={busLive} />;
+        return (
+          <MapView
+            t={t} tripStarted={tripStarted} statusText={statusText}
+            currentStudent={currentStudent} routeStudents={routeStudents} busLive={busLive}
+            distanceToTarget={distanceToTarget} navProvider={navProvider}
+          />
+        );
       default:
         return (
           <TripView
@@ -420,32 +482,87 @@ function DriverPage() {
             handleNudgeParent={handleNudgeParent} handleReportIncident={handleReportIncident} distanceToTarget={distanceToTarget} statusText={statusText}
             statusStage={statusStage} bus={bus} pendingHandover={pendingHandover} driverName={user?.name || ""}
             handleConfirmHandover={handleConfirmHandover} handleRequestBackup={handleRequestBackup}
+            navProvider={navProvider} onOpenStudents={() => navigate("/driver/students")}
           />
         );
     }
   };
 
+  const gpsLive = Boolean(tripStarted && typeof navigator !== "undefined" && navigator.onLine);
+
   return (
-    <div className="min-h-screen bg-page text-main">
-      <div className="min-h-screen lg:flex">
-        <Sidebar items={driverNavigation} subtitle={t("driver")} />
-        <main className="min-w-0 flex-1 px-4 py-5 lg:px-8 lg:py-6">
-          <DriverHeader
-            driverName={user?.name || t("driver")} busName={busLive?.name || t("noBus")}
-            onLogout={handleLogout} notifCount={unreadDriverCount} onNotifClick={() => navigate("/driver/notifications")}
-          />
-          <div className="mt-6">
-            <AnimatePresence mode="wait">
-              <MotionDiv
-                key={activeView} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.25 }}
+    <div className="flex min-h-screen flex-col bg-slate-100 text-main" dir={isAr ? "rtl" : "ltr"}>
+      <DriverHeader
+        busName={busLive?.name || ""}
+        gpsLive={gpsLive}
+        mountedCount={mountedCount}
+        totalCount={routeStudents.length}
+        schoolPhone={school.phone}
+      />
+      <div className="flex min-h-0 flex-1">
+        {/* Left Amber Navigation Rail (Tablet / Desktop) */}
+        <aside className="hidden w-20 shrink-0 flex-col items-center gap-2 bg-amber-400 px-2 py-3 md:flex">
+          {navTabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeView === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => navigate(tab.to)}
+                className={`relative flex w-full flex-col items-center gap-1 rounded-2xl py-2.5 text-[11px] font-bold transition ${
+                  active ? "bg-slate-900 text-white shadow-sm" : "text-slate-950 hover:bg-amber-300"
+                }`}
               >
-                {renderView()}
-              </MotionDiv>
-            </AnimatePresence>
-          </div>
+                <Icon className="text-xl" />
+                <span>{tab.label}</span>
+                {tab.badge > 0 ? (
+                  <span className="absolute right-2 top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-rose-600 px-1 text-[10px] font-extrabold text-white">
+                    {Math.min(tab.badge, 9)}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </aside>
+
+        <main className="min-w-0 flex-1 p-3 pb-20 md:p-5 md:pb-5">
+          <AnimatePresence mode="wait">
+            <MotionDiv
+              key={activeView} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }}
+            >
+              {renderView()}
+            </MotionDiv>
+          </AnimatePresence>
         </main>
       </div>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-amber-500/30 bg-amber-400 px-1 py-1.5 md:hidden">
+        {navTabs.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeView === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => navigate(tab.to)}
+              className={`relative flex flex-col items-center gap-0.5 rounded-xl py-1 text-[10px] font-bold ${
+                active ? "bg-slate-900 text-white" : "text-slate-950"
+              }`}
+            >
+              <Icon className="text-lg" />
+              <span>{tab.label}</span>
+              {tab.badge > 0 ? (
+                <span className="absolute right-3 top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-rose-600 px-1 text-[9px] font-extrabold text-white">
+                  {Math.min(tab.badge, 9)}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 }

@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { HiCheckCircle, HiHome, HiLocationMarker, HiXCircle } from "react-icons/hi";
-import { HiClock } from "react-icons/hi2";
+import { HiBell, HiChevronLeft, HiChevronRight, HiClock, HiMapPin, HiShieldCheck } from "react-icons/hi2";
 import { useLanguage } from "../../../i18n";
 import DriverMapPanel from "../components/DriverMapPanel";
+import { openExternalNavigation } from "../utils";
 
 const STATUS_BADGE = {
   waiting: { label: "waiting", bg: "bg-sky-100", text: "text-sky-700", icon: HiClock },
@@ -57,9 +58,13 @@ function TripView({
   driverName,
   handleConfirmHandover,
   handleRequestBackup,
+  navProvider = "waze",
+  onOpenStudents,
 }) {
-  // showMap toggles between student list view and map view for the current target
-  const [showMap, setShowMap] = useState(false);
+  // panelCollapsed toggles the left operational drawer in split-view
+  const [panelCollapsed, setPanelCollapsed] = useState(false);
+  const [showEndConfirm, setShowEndConfirm] = useState(false);
+  const [emptyBusConfirmed, setEmptyBusConfirmed] = useState(false);
   const [incidentOpen, setIncidentOpen] = useState(false);
   const [incidentKind, setIncidentKind] = useState("delayed");
   const [incidentSeverity, setIncidentSeverity] = useState("medium");
@@ -325,125 +330,210 @@ function TripView({
     );
   }
 
-  /* ── All students processed — drop-off screen ── */
-  if (!currentStudent) {
+  /* ── All students processed OR driver clicked Terminer — Empty Bus Safety Check ── */
+  if (!currentStudent || showEndConfirm) {
     return (
-      <div className="grid min-h-[calc(100vh-120px)] place-items-center">
+      <div className="grid min-h-[calc(100vh-140px)] place-items-center">
         <div className="w-full max-w-md rounded-[28px] border border-line bg-white p-7 text-center shadow-[var(--shadow-panel)]">
           <div className="mx-auto grid h-20 w-20 place-items-center rounded-3xl bg-emerald-50">
-            <HiLocationMarker className="text-3xl text-emerald-500" />
+            <HiShieldCheck className="text-4xl text-emerald-600" />
           </div>
-          <h2 className="mt-5 text-2xl font-extrabold text-main">{t("allProcessed")}</h2>
-          <div className="mt-5 grid grid-cols-2 gap-3">
+          <h2 className="mt-4 text-2xl font-extrabold text-main">
+            {currentStudent
+              ? (isAr ? "إنهاء الرحلة وفحص الحافلة" : "Terminer le trajet")
+              : t("allProcessed")}
+          </h2>
+          <div className="mt-5 grid grid-cols-3 gap-2.5">
             <div className="rounded-[16px] bg-emerald-50 p-3">
-              <p className="text-xs text-emerald-600">{t("mounted")}</p>
-              <p className="mt-1 text-2xl font-extrabold text-emerald-600">{mountedCount}</p>
+              <p className="text-[11px] font-bold text-emerald-600">{t("mounted")}</p>
+              <p className="mt-1 text-xl font-extrabold text-emerald-600">{mountedCount}</p>
+            </div>
+            <div className="rounded-[16px] bg-sky-50 p-3">
+              <p className="text-[11px] font-bold text-sky-600">{t("waiting")}</p>
+              <p className="mt-1 text-xl font-extrabold text-sky-600">{waitingCount}</p>
             </div>
             <div className="rounded-[16px] bg-rose-50 p-3">
-              <p className="text-xs text-rose-500">{t("absentLabel")}</p>
-              <p className="mt-1 text-2xl font-extrabold text-rose-500">{absentCount}</p>
+              <p className="text-[11px] font-bold text-rose-500">{t("absentLabel")}</p>
+              <p className="mt-1 text-xl font-extrabold text-rose-500">{absentCount}</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={handleDrop}
-            disabled={tripBusy || tripCompleted}
-            className="mt-6 h-14 w-full rounded-[18px] bg-accent text-lg font-extrabold text-slate-900 shadow-[var(--shadow-accent)] transition hover:bg-accent-strong disabled:opacity-60"
-          >
-            {tripCompleted ? `✓ ${t("tripCompleted")}` : t("dropStudents")}
-          </button>
+
+          <label className="mt-5 flex cursor-pointer items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-left text-xs font-extrabold text-emerald-900">
+            <input
+              type="checkbox"
+              checked={emptyBusConfirmed}
+              onChange={(e) => setEmptyBusConfirmed(e.target.checked)}
+              className="h-4 w-4 accent-emerald-600"
+            />
+            <span>
+              {isAr
+                ? "أؤكد فحص الحافلة بالكامل: 0 أطفال بالداخل"
+                : "Vérification bus vide : je confirme 0 enfant restant à bord"}
+            </span>
+          </label>
+
+          <div className="mt-5 flex gap-2.5">
+            {currentStudent ? (
+              <button
+                type="button"
+                onClick={() => setShowEndConfirm(false)}
+                className="h-12 rounded-2xl border border-line px-4 text-xs font-bold text-muted"
+              >
+                {isAr ? "رجوع" : "Retour"}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={handleDrop}
+              disabled={tripBusy || tripCompleted || !emptyBusConfirmed}
+              className="h-12 flex-1 rounded-2xl bg-slate-900 text-sm font-extrabold text-white shadow-md transition hover:bg-slate-800 disabled:opacity-50"
+            >
+              {tripCompleted ? `✓ ${t("tripCompleted")}` : t("dropStudents")}
+            </button>
+          </div>
         </div>
       </div>
     );
   }
 
-  /* ── Phase 2+3+4: Active trip — Student list OR Map+Actions ── */
+  const distLabel =
+    distanceToTarget !== null && distanceToTarget !== undefined
+      ? distanceToTarget >= 1000
+        ? `${(distanceToTarget / 1000).toFixed(1)} km`
+        : `${distanceToTarget} m`
+      : null;
+
+  /* ── Active Trip Split View: Left Operational Panel + Right Live Map ── */
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-4">
-      {/* Progress bar */}
-      <div className="rounded-[20px] border border-line bg-white p-4 shadow-sm">
-        <div className="mb-2 flex items-center justify-between">
-          <span className="text-xs font-bold uppercase tracking-widest text-muted">{t("progress")}</span>
-          <span className="text-xs font-bold text-main">{routeStudents.length - waitingCount}/{routeStudents.length}</span>
-        </div>
-        <div className="h-2.5 w-full overflow-hidden rounded-full bg-card-soft">
-          <div
-            className="h-full rounded-full bg-accent transition-all duration-500"
-            style={{ width: `${((routeStudents.length - waitingCount) / Math.max(routeStudents.length, 1)) * 100}%` }}
-          />
-        </div>
-        <div className="mt-3 flex gap-4 text-xs text-muted">
-          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-emerald-500" />{mountedCount} {t("mounted")}</span>
-          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-rose-500" />{absentCount} {t("absentLabel")}</span>
-          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-sky-500" />{waitingCount} {t("waiting")}</span>
-        </div>
-      </div>
+    <div className="relative flex flex-col gap-4 lg:flex-row lg:items-stretch">
+      {!panelCollapsed ? (
+        <div className="flex w-full shrink-0 flex-col gap-3 lg:w-[370px]">
+          {expiryWarnings.length > 0 ? (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800">
+              {expiryWarnings.map((w) => (
+                <p key={w}>⚠️ {w}</p>
+              ))}
+            </div>
+          ) : null}
 
-      {!showMap ? (
-        /* ── Student list — ALL students with status badges, clickable ── */
-        <div className="rounded-[24px] border border-line bg-white p-5 shadow-[var(--shadow-panel)]">
-          <p className="mb-3 text-xs font-bold uppercase tracking-[0.18em] text-muted">
-            {t("studentsLabel")} ({routeStudents.length})
-          </p>
-          <div className="space-y-2">
-            {routeStudents.map((student) => {
-              const badge = STATUS_BADGE[student.status] || STATUS_BADGE.waiting;
-              const BadgeIcon = badge.icon;
-              const isWaiting = student.status === "waiting" || student.status === "ready";
-              const isSelected = currentStudent?.id === student.id;
+          <div className="rounded-[22px] border border-line bg-white p-4 shadow-sm">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1 text-xs font-extrabold ${
+                currentStudent.status === "ready"
+                  ? "bg-emerald-500 text-white"
+                  : "bg-slate-900 text-white"
+              }`}
+            >
+              <HiBell className="text-sm" />
+              {currentStudent.status === "ready"
+                ? (isAr ? "ولي الأمر: جاهز عند الباب" : "Parent : Prêt à la porte")
+                : statusText}
+            </span>
 
-              return (
-                <button
-                  key={student.id}
-                  type="button"
-                  onClick={() => { if (isWaiting) handleSelectStudent(student.id); }}
-                  disabled={!isWaiting}
-                  className={`flex w-full items-center gap-3 rounded-[16px] border p-3 text-left transition ${
-                    isSelected
-                      ? "border-accent bg-accent-soft ring-2 ring-accent/30"
-                      : isWaiting
-                        ? "border-line bg-card-soft hover:border-accent/40 hover:bg-accent-soft/50 cursor-pointer"
-                        : "border-line bg-white opacity-70 cursor-default"
-                  }`}
-                >
-                  <div className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl text-sm font-extrabold ${
-                    isSelected ? "bg-accent text-slate-900" : "bg-accent-soft text-accent"
-                  }`}>
-                    {student.name?.charAt(0)?.toUpperCase() || "?"}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-bold text-main">{student.name}</p>
-                    <p className="truncate text-xs text-muted">{student.address}</p>
-                  </div>
-                  {/* Status badge */}
-                  <div className={`flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 ${badge.bg}`}>
-                    <BadgeIcon className={`text-xs ${badge.text}`} />
-                    <span className={`text-[10px] font-bold ${badge.text}`}>{t(badge.label)}</span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+            <h2 className="mt-3 text-xl font-black text-main">{currentStudent.name}</h2>
+            <p className="mt-0.5 text-xs font-medium text-muted">
+              {currentStudent.address}
+              {distLabel ? ` • ${distLabel}` : ""}
+            </p>
 
-          <div className="mt-4 space-y-2">
+            {currentStudent.homeLocation ? (
+              <button
+                type="button"
+                onClick={() =>
+                  openExternalNavigation(
+                    currentStudent.homeLocation.lat,
+                    currentStudent.homeLocation.lng,
+                    navProvider
+                  )
+                }
+                className="mt-2.5 inline-flex items-center gap-1.5 rounded-xl border border-line bg-slate-50 px-3 py-1.5 text-xs font-bold text-main transition hover:bg-slate-100"
+              >
+                <HiMapPin className="text-slate-600" />
+                {isAr ? "فتح في Maps / Waze" : "Ouvrir dans Maps / Waze"}
+              </button>
+            ) : null}
+
+            <div className="mt-3 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleStudentAction("mounted")}
+                disabled={tripBusy}
+                className="h-12 rounded-xl bg-emerald-500 text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-60"
+              >
+                ✓ {t("mounted")}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleStudentAction("absent")}
+                disabled={tripBusy}
+                className="h-12 rounded-xl bg-rose-500 text-sm font-extrabold text-white shadow-sm transition hover:bg-rose-400 active:scale-[0.98] disabled:opacity-60"
+              >
+                ✗ {t("absent")}
+              </button>
+            </div>
+
             <button
               type="button"
-              onClick={() => setShowMap(true)}
-              disabled={!currentStudent}
-              className="h-12 w-full rounded-[16px] bg-accent text-sm font-extrabold text-slate-900 shadow-[var(--shadow-accent)] transition hover:bg-accent-strong active:scale-[0.97] disabled:opacity-60"
+              onClick={handleNudgeParent}
+              disabled={tripBusy}
+              className="mt-2.5 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-amber-400 text-xs font-extrabold text-slate-950 shadow-sm transition hover:bg-amber-300 active:scale-[0.98] disabled:opacity-60"
             >
-              {t("goToStudent") || "Go"} → {currentStudent?.name || ""}
+              <HiBell className="text-sm" />
+              {isAr ? "تنبيه ولي الأمر (أنا بالباب)" : "Alerter le parent (À la porte)"}
             </button>
+          </div>
 
+          <div className="rounded-[22px] border border-line bg-white p-3.5 shadow-sm">
+            <div className="mb-2 flex items-center justify-between">
+              <p className="text-xs font-extrabold text-main">
+                {isAr ? "لائحة التلاميذ" : "Liste des élèves"}
+              </p>
+              {onOpenStudents ? (
+                <button
+                  type="button"
+                  onClick={onOpenStudents}
+                  className="text-[11px] font-bold text-amber-600 hover:underline"
+                >
+                  {isAr ? "عرض الكل" : "Voir tout"}
+                </button>
+              ) : null}
+            </div>
+            <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
+              {routeStudents.slice(0, 6).map((student, idx) => {
+                const badge = STATUS_BADGE[student.status] || STATUS_BADGE.waiting;
+                const isWaitable = student.status === "waiting" || student.status === "ready";
+                const isSelected = currentStudent?.id === student.id;
+                return (
+                  <button
+                    key={student.id}
+                    type="button"
+                    disabled={!isWaitable}
+                    onClick={() => { if (isWaitable) handleSelectStudent(student.id); }}
+                    className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs transition ${
+                      isSelected ? "bg-amber-50 ring-1 ring-amber-400" : "hover:bg-slate-50"
+                    }`}
+                  >
+                    <span className="truncate font-bold text-main">
+                      {idx + 1}. {student.name}
+                    </span>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${badge.bg} ${badge.text}`}>
+                      {t(badge.label)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
               onClick={() => setIncidentOpen((prev) => !prev)}
               disabled={tripBusy}
-              className="h-11 w-full rounded-[16px] border border-amber-300 bg-amber-50 text-xs font-bold text-amber-800 transition hover:bg-amber-100 disabled:opacity-60"
+              className="h-10 rounded-xl border border-amber-300 bg-amber-50 px-2 text-[11px] font-bold text-amber-900 transition hover:bg-amber-100 disabled:opacity-60"
             >
-              ⚠️ {t("reportIncident") || "Signaler retard / incident"}
+              ⚠️ {isAr ? "تأخير / حادث" : "Retard / Incident"}
             </button>
-
             <button
               type="button"
               disabled={tripBusy || !handleRequestBackup}
@@ -454,137 +544,88 @@ function TripView({
                     : "Impossible de continuer — besoin urgent d'un chauffeur de secours"
                 )
               }
-              className="h-11 w-full rounded-[16px] border border-rose-300 bg-rose-50 text-xs font-extrabold text-rose-700 transition hover:bg-rose-100 disabled:opacity-60"
+              className="h-10 rounded-xl border border-rose-300 bg-rose-50 px-2 text-[11px] font-extrabold text-rose-700 transition hover:bg-rose-100 disabled:opacity-60"
             >
-              🚨 {isAr ? "لا أستطيع المتابعة — أحتاج سائقاً بديلاً" : "Besoin d'un chauffeur de secours"}
+              🚨 {isAr ? "سائق بديل" : "Remplaçant"}
             </button>
+            <button
+              type="button"
+              onClick={() => setShowEndConfirm(true)}
+              disabled={tripBusy}
+              className="h-10 rounded-xl bg-slate-900 px-2 text-[11px] font-extrabold text-white transition hover:bg-slate-800 disabled:opacity-60"
+            >
+              {isAr ? "إنهاء" : "Terminer"}
+            </button>
+          </div>
 
-            {incidentOpen ? (
-              <form onSubmit={submitIncident} className="space-y-3 rounded-[18px] border border-amber-200 bg-amber-50/60 p-4 text-left">
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={incidentKind}
-                    onChange={(e) => setIncidentKind(e.target.value)}
-                    className="rounded-xl border border-line bg-white px-3 py-2 text-xs font-semibold text-main"
-                  >
-                    <option value="delayed">Retard (Delayed)</option>
-                    <option value="emergency">Urgence (Emergency)</option>
-                  </select>
-                  <select
-                    value={incidentSeverity}
-                    onChange={(e) => setIncidentSeverity(e.target.value)}
-                    className="rounded-xl border border-line bg-white px-3 py-2 text-xs font-semibold text-main"
-                  >
-                    <option value="low">Faible (Low)</option>
-                    <option value="medium">Moyen (Medium)</option>
-                    <option value="high">Critique (High)</option>
-                  </select>
-                </div>
-                <textarea
-                  rows={2}
-                  required
-                  value={incidentReason}
-                  onChange={(e) => setIncidentReason(e.target.value)}
-                  placeholder="Raison du retard ou de l'incident..."
-                  className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs text-main"
-                />
-                <button
-                  type="submit"
-                  disabled={tripBusy || !incidentReason.trim()}
-                  className="h-10 w-full rounded-xl bg-amber-500 text-xs font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-60"
+          {incidentOpen ? (
+            <form onSubmit={submitIncident} className="space-y-2.5 rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5 text-left">
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={incidentKind}
+                  onChange={(e) => setIncidentKind(e.target.value)}
+                  className="rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-main"
                 >
-                  Envoyer l&apos;alerte aux parents et à l&apos;école
-                </button>
-              </form>
-            ) : null}
-          </div>
+                  <option value="delayed">{isAr ? "تأخير" : "Retard"}</option>
+                  <option value="emergency">{isAr ? "طارئ" : "Urgence"}</option>
+                </select>
+                <select
+                  value={incidentSeverity}
+                  onChange={(e) => setIncidentSeverity(e.target.value)}
+                  className="rounded-xl border border-line bg-white px-2.5 py-1.5 text-xs font-semibold text-main"
+                >
+                  <option value="low">{isAr ? "منخفض" : "Faible"}</option>
+                  <option value="medium">{isAr ? "متوسط" : "Moyen"}</option>
+                  <option value="high">{isAr ? "عاجل" : "Critique"}</option>
+                </select>
+              </div>
+              <textarea
+                rows={2}
+                required
+                value={incidentReason}
+                onChange={(e) => setIncidentReason(e.target.value)}
+                placeholder={isAr ? "سبب التأخير أو الحادث..." : "Raison du retard ou de l'incident..."}
+                className="w-full rounded-xl border border-line bg-white px-3 py-2 text-xs text-main"
+              />
+              <button
+                type="submit"
+                disabled={tripBusy || !incidentReason.trim()}
+                className="h-9 w-full rounded-xl bg-amber-500 text-xs font-extrabold text-slate-950 hover:bg-amber-400 disabled:opacity-60"
+              >
+                {isAr ? "إرسال التنبيه" : "Envoyer l'alerte"}
+              </button>
+            </form>
+          ) : null}
         </div>
-      ) : (
-        /* ── Phase 3+4: Map view + Actions at the door ── */
-        <>
+      ) : null}
+
+      <div className="relative min-h-[420px] flex-1 overflow-hidden rounded-[24px] border border-line bg-white shadow-sm">
+        <button
+          type="button"
+          onClick={() => setPanelCollapsed((prev) => !prev)}
+          aria-label="Toggle panel"
+          className="absolute left-3 top-1/2 z-[500] hidden h-12 w-7 -translate-y-1/2 place-items-center rounded-xl border border-line bg-white text-main shadow-md hover:bg-slate-50 lg:grid"
+        >
+          {panelCollapsed ? <HiChevronRight /> : <HiChevronLeft />}
+        </button>
+
+        <div className="h-full [&>div]:h-full [&>div]:min-h-[420px] [&>div]:rounded-none [&>div]:border-0">
           <DriverMapPanel busLocation={busLive?.location} pickupLocation={currentStudent.homeLocation} />
+        </div>
 
-          {/* Status + distance badge */}
-          <div className="flex items-center justify-between rounded-[16px] bg-accent px-4 py-3 shadow-[var(--shadow-soft)]">
-            <span className="text-sm font-extrabold text-slate-900">{statusText}</span>
-            {distanceToTarget !== null && (
-              <span className="rounded-full bg-white/30 px-3 py-1 text-xs font-bold text-slate-900">
-                {distanceToTarget >= 1000
-                  ? `${(distanceToTarget / 1000).toFixed(1)} km`
-                  : `${distanceToTarget} m`}
-              </span>
-            )}
-          </div>
-
-          {/* Current target student card */}
-          <div className="rounded-[24px] border border-line bg-white p-5 shadow-[var(--shadow-panel)]">
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-muted">{t("nextStudent")}</p>
-            <div className="mt-3 flex items-center gap-4">
-              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-accent-soft text-lg font-extrabold text-accent">
-                {currentStudent.name?.charAt(0)?.toUpperCase() || "?"}
-              </div>
-              <div className="min-w-0">
-                <h2 className="truncate text-xl font-extrabold text-main">{currentStudent.name}</h2>
-                <p className="truncate text-sm text-muted">{currentStudent.address}</p>
-              </div>
-            </div>
-            <div className="mt-4 grid grid-cols-2 gap-3">
-              <div className="rounded-[14px] bg-card-soft px-3 py-2">
-                <p className="text-xs text-muted">{t("distance")}</p>
-                <p className="mt-1 font-bold text-main">
-                  {distanceToTarget !== null
-                    ? distanceToTarget >= 1000
-                      ? `${(distanceToTarget / 1000).toFixed(1)} km`
-                      : `${distanceToTarget} m`
-                    : t("calculating") || "..."}
-                </p>
-              </div>
-              <div className="rounded-[14px] bg-card-soft px-3 py-2">
-                <p className="text-xs text-muted">{t("tripStatusLabel")}</p>
-                <p className="mt-1 font-bold text-main">{t("pickupRunning")}</p>
-              </div>
-            </div>
-          </div>
-
-          {/* Action buttons: Present / Absent / Hurry Up / Back */}
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => { handleStudentAction("mounted"); setShowMap(false); }}
-              disabled={tripBusy}
-              className="h-14 rounded-[18px] bg-emerald-500 text-base font-extrabold text-white shadow-lg transition hover:bg-emerald-400 active:scale-[0.97] disabled:opacity-60"
-            >
-              ✓ {t("mounted")}
-            </button>
-            <button
-              type="button"
-              onClick={() => { handleStudentAction("absent"); setShowMap(false); }}
-              disabled={tripBusy}
-              className="h-14 rounded-[18px] bg-rose-500 text-base font-extrabold text-white shadow-lg transition hover:bg-rose-400 active:scale-[0.97] disabled:opacity-60"
-            >
-              ✗ {t("absent")}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={handleNudgeParent}
-              disabled={tripBusy}
-              className="h-12 rounded-[16px] border-2 border-amber-400 bg-amber-50 text-sm font-bold text-amber-700 shadow-sm transition hover:bg-amber-100 active:scale-[0.97] disabled:opacity-60"
-            >
-              {t("hurryUp") || "المرجو الإسراع"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowMap(false)}
-              className="h-12 rounded-[16px] border border-line bg-white text-sm font-bold text-main shadow-sm transition hover:bg-card-soft active:scale-[0.97]"
-            >
-              {t("backToList") || "Back to list"}
-            </button>
-          </div>
-        </>
-      )}
+        <button
+          type="button"
+          onClick={() => setShowEndConfirm(true)}
+          className="absolute bottom-4 right-4 z-[500] inline-flex items-center gap-2 rounded-2xl border border-emerald-200 bg-white/95 px-4 py-2 text-xs font-extrabold text-emerald-800 shadow-md backdrop-blur-sm transition hover:bg-emerald-50"
+        >
+          <HiShieldCheck className="text-base text-emerald-600" />
+          <span>
+            {isAr
+              ? "فحص خلو الحافلة (0 طفل) عند النهاية ✓"
+              : "Vérification bus vide (0 enfant) à la fin ✓"}
+          </span>
+        </button>
+      </div>
     </div>
   );
 }

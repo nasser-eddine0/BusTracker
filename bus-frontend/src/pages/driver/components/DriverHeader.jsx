@@ -1,37 +1,71 @@
-import { HiBell } from "react-icons/hi";
-import { HiArrowRightOnRectangle } from "react-icons/hi2";
+import { HiPhone } from "react-icons/hi2";
+import toast from "react-hot-toast";
+import { useLanguage } from "../../../i18n";
 
-function DriverHeader({ driverName, busName, onLogout, notifCount, onNotifClick }) {
+function DriverHeader({
+  busName,
+  gpsLive,
+  mountedCount,
+  totalCount,
+  schoolPhone,
+}) {
+  const { lang, setLang } = useLanguage();
+  const isAr = lang === "ar";
+
+  const handleCallSchool = () => {
+    if (schoolPhone) {
+      window.location.href = `tel:${schoolPhone}`;
+      return;
+    }
+    toast(isAr ? "رقم هاتف المدرسة غير مسجل بعد." : "Numéro de l'école non configuré.");
+  };
+
   return (
-    <header className="flex items-center justify-between rounded-[24px] border border-line bg-white px-5 py-3.5 shadow-[var(--shadow-soft)]">
-      <div className="flex items-center gap-3">
-        <div className="flex h-11 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-line bg-white px-2.5 shadow-[var(--shadow-soft)]">
-          <img src="/logo.png" alt="Transpory logo" className="h-7 w-auto object-contain" />
+    <header className="flex flex-wrap items-center justify-between gap-2 bg-amber-400 px-3 py-2.5 text-slate-950 shadow-sm sm:px-5">
+      <div className="flex items-center gap-2.5">
+        <div className="flex h-9 items-center gap-1.5 rounded-xl bg-slate-950 px-2.5 py-1 shadow-sm">
+          <img src="/logo.png" alt="Transpory" className="h-5 w-auto object-contain" />
+          <span className="text-xs font-black tracking-tight text-amber-400">Transpory</span>
         </div>
-        <div>
-          <p className="text-sm font-extrabold text-main">{driverName}</p>
-          <p className="text-xs font-semibold text-muted">{busName}</p>
-        </div>
+
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-extrabold text-white shadow-sm ${
+            gpsLive ? "bg-emerald-600" : "bg-slate-700"
+          }`}
+        >
+          <span className={`h-2 w-2 rounded-full bg-white ${gpsLive ? "animate-pulse" : "opacity-60"}`} />
+          {gpsLive
+            ? (isAr ? "GPS مباشر" : "GPS en direct")
+            : (isAr ? "GPS متوقف" : "GPS hors ligne")}
+        </span>
+
+        {busName ? (
+          <span className="text-sm font-black tracking-tight text-slate-950">{busName}</span>
+        ) : null}
       </div>
+
+      <div className="text-sm font-extrabold tracking-tight text-slate-950 sm:text-base">
+        {isAr
+          ? `${mountedCount} / ${totalCount} على متن الحافلة`
+          : `${mountedCount} / ${totalCount} à bord`}
+      </div>
+
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={onNotifClick}
-          className="relative grid h-10 w-10 place-items-center rounded-full border border-line bg-white text-muted transition hover:bg-accent-soft hover:text-main"
+          onClick={() => setLang(isAr ? "fr" : "ar")}
+          className="rounded-full border border-slate-900/20 bg-amber-300/80 px-3 py-1 text-xs font-extrabold text-slate-950 transition hover:bg-amber-200"
         >
-          <HiBell className="text-lg" />
-          {notifCount > 0 ? (
-            <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-rose-500 px-1 text-[10px] font-extrabold text-white">
-              {Math.min(notifCount, 9)}
-            </span>
-          ) : null}
+          {isAr ? "FR" : "العربية"}
         </button>
+
         <button
           type="button"
-          onClick={onLogout}
-          className="grid h-10 w-10 place-items-center rounded-full border border-line bg-white text-muted transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+          onClick={handleCallSchool}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-extrabold text-white shadow-sm transition hover:bg-rose-500 active:scale-[0.98]"
         >
-          <HiArrowRightOnRectangle className="text-lg" />
+          <HiPhone className="text-sm" />
+          <span>{isAr ? "اتصل بالمدرسة" : "Appeler l'école"}</span>
         </button>
       </div>
     </header>

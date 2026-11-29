@@ -22,6 +22,7 @@ class DriverController extends Controller
     public function dashboard(Request $request): JsonResponse
     {
         $driver = $request->user();
+        $driver->loadMissing('school');
         $schoolId = (int) $driver->school_id;
 
         $activeTripForDriver = Trip::query()
@@ -89,6 +90,10 @@ class DriverController extends Controller
         }
 
         return response()->json([
+            'school' => [
+                'name' => $driver->school?->name ?? '',
+                'phone' => $driver->school?->phone ?? '',
+            ],
             'bus' => $bus ? $this->serializeBus($bus, $driver->id) : null,
             'pendingHandover' => $pendingHandoverPayload,
             'students' => $bus
@@ -281,6 +286,7 @@ class DriverController extends Controller
     public function notifications(Request $request): JsonResponse
     {
         $driver = $request->user();
+        $driver->loadMissing('school');
         $schoolId = (int) $driver->school_id;
 
         return response()->json([
@@ -350,6 +356,7 @@ class DriverController extends Controller
             'name' => $student->full_name,
             'address' => $student->address,
             'grade' => $student->grade,
+            'parentPhone' => $student->parent?->phone ?? '',
             'busId' => $student->bus_id ? (string) $student->bus_id : '',
             'status' => $student->status,
             'locationConformee' => (bool) $student->location_conformee,
