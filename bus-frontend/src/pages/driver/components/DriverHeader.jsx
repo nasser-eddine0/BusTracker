@@ -23,9 +23,8 @@ function DriverHeader({
   return (
     <header className="flex flex-wrap items-center justify-between gap-2 bg-amber-400 px-3 py-2.5 text-slate-950 shadow-sm sm:px-5">
       <div className="flex items-center gap-2.5">
-        <div className="flex h-9 items-center gap-1.5 rounded-xl bg-slate-950 px-2.5 py-1 shadow-sm">
-          <img src="/logo.png" alt="Transpory" className="h-5 w-auto object-contain" />
-          <span className="text-xs font-black tracking-tight text-amber-400">Transpory</span>
+        <div className="flex h-9 items-center justify-center rounded-xl bg-white px-2.5 py-1 shadow-sm">
+          <img src="/logo.png" alt="Transpory" className="h-6 w-auto object-contain" />
         </div>
 
         <span
