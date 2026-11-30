@@ -115,7 +115,31 @@ function SignIn() {
       dir={isAr ? "rtl" : "ltr"}
     >
       {/* Left / Top Curved Amber Hero */}
-      <div className="relative flex flex-col items-center justify-center overflow-hidden bg-gradient-to-b from-[#D59B08] to-[#E6AE14] px-6 pb-14 pt-8 text-center lg:w-[48%] lg:rounded-r-[90px] lg:px-12 lg:py-12">
+      <div className="relative flex flex-col items-center justify-center overflow-hidden bg-gradient-to-b from-[#D59B08] to-[#E6AE14] px-6 pb-16 pt-8 text-center lg:w-[48%] lg:px-12 lg:py-12">
+        {/* Desktop right-edge organic curve */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 120 800"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute -right-1 top-0 hidden h-full w-24 lg:block"
+        >
+          <path
+            d="M 120 0 L 120 800 L 10 800 C 85 580, 95 220, 10 0 Z"
+            fill="#FBF7EF"
+          />
+        </svg>
+        {/* Mobile bottom organic wave */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 800 90"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute -bottom-1 left-0 h-12 w-full lg:hidden"
+        >
+          <path
+            d="M 0 0 Q 400 100 800 0 L 800 90 L 0 90 Z"
+            fill="#FBF7EF"
+          />
+        </svg>
         {/* Subtle dashed road arc */}
         <svg
           aria-hidden="true"
@@ -172,14 +196,14 @@ function SignIn() {
       <div className="relative flex flex-1 flex-col justify-between px-5 py-6 sm:px-10 lg:px-16 lg:py-8">
         {/* Desktop Top Bar */}
         <div className="hidden items-center justify-between lg:flex">
-          <div />
+          <div className="w-24" />
           <Link to="/" className="inline-flex items-center">
-            <img src="/logo.png" alt="Transpory" className="h-9 w-auto object-contain" />
+            <img src="/logo.png" alt="Transpory" className="h-14 w-auto object-contain" />
           </Link>
           <button
             type="button"
             onClick={() => setLang(isAr ? "fr" : "ar")}
-            className="rounded-full bg-[#E5A90E] px-4 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#D59B08]"
+            className="rounded-full bg-[#E5A90E] px-6 py-2.5 text-sm font-extrabold text-white shadow-sm transition hover:bg-[#D59B08]"
           >
             {isAr ? "Français" : "العربية"}
           </button>

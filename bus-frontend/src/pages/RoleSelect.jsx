@@ -38,15 +38,15 @@ function RoleSelect() {
       <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 pt-5 sm:px-8">
         <Link
           to="/"
-          className="inline-flex h-11 items-center rounded-full bg-[#141D2E] px-4 shadow-md transition hover:opacity-95"
+          className="inline-flex h-13 items-center rounded-full bg-[#141D2E] px-5 shadow-md transition hover:opacity-95"
         >
-          <img src="/logo.png" alt="Transpory" className="h-6 w-auto object-contain" />
+          <img src="/logo.png" alt="Transpory" className="h-8 w-auto object-contain" />
         </Link>
 
         <button
           type="button"
           onClick={() => setLang(isAr ? "fr" : "ar")}
-          className="rounded-full border border-slate-300/80 bg-white/80 px-4 py-1.5 text-xs font-extrabold text-slate-800 shadow-xs transition hover:bg-white"
+          className="rounded-full border border-slate-300/80 bg-white/90 px-6 py-2.5 text-sm font-extrabold text-slate-800 shadow-xs transition hover:bg-white"
         >
           {isAr ? "Français" : "العربية"}
         </button>
